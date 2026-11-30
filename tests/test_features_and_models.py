@@ -437,9 +437,10 @@ def test_secondary_markets_and_market_value_edges(tmp_path):
     mat[0, 0] = 0.40
     sec = extract_secondary_markets(mat)
     assert sec["Over2.5%"] == pytest.approx(60.0)
+    assert sec["Under2.5%"] == pytest.approx(40.0)
     assert sec["BTTS%"] == pytest.approx(60.0)
-    assert sec["HomeCS%"] == pytest.approx(40.0)
-    assert sec["AwayCS%"] == pytest.approx(40.0)
+    assert sec["HomeCleanSheet%"] == pytest.approx(40.0)
+    assert sec["AwayCleanSheet%"] == pytest.approx(40.0)
     assert sec["ExpHomeGoals"] == pytest.approx(1.20)
     assert sec["ExpAwayGoals"] == pytest.approx(0.60)
 
@@ -464,11 +465,14 @@ def test_secondary_markets_and_market_value_edges(tmp_path):
     ]).to_csv(odds_csv, index=False)
 
     preds = pd.DataFrame([
-        {"MatchDay": 13, "HomeTeam": "Tottenham", "AwayTeam": "Fulham", "HomeWin%": 55.0, "Draw%": 25.0, "AwayWin%": 20.0, "Over2.5%": 58.0}
+        {"MatchDay": 13, "HomeTeam": "Tottenham", "AwayTeam": "Fulham", "HomeWin%": 58.0, "Draw%": 22.0, "AwayWin%": 20.0, "Over2.5%": 58.0}
     ])
     enriched = attach_market_value_edges(preds, upcoming_odds_path=str(odds_csv), hist_e0_path=str(tmp_path / "missing.csv"))
-    assert enriched.loc[0, "MarketHomeWin%"] < 55.0
-    assert enriched.loc[0, "EdgeHome%"] > 5.0
+    assert enriched.loc[0, "FairOddsH"] == pytest.approx(100.0 / 58.0, abs=0.02)
+    assert enriched.loc[0, "MarketHomeWin%"] < 58.0
+    assert enriched.loc[0, "EdgeHome%"] > 10.0
+    assert enriched.loc[0, "MarketDisagreement%"] > 10.0
+    assert enriched.loc[0, "DisagreementFlag"] == "Strong Disagreement"
     assert enriched.loc[0, "BestValueEV%"] > 10.0
     assert "Tottenham Win" in str(enriched.loc[0, "BestValuePick"])
 

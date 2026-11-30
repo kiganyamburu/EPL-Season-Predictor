@@ -507,8 +507,9 @@ with tab3:
             'MostLikelyScore': 'Predicted / Final Score',
             'Over2.5%': 'Over 2.5 %',
             'BTTS%': 'BTTS %',
-            'HomeCS%': 'Home CS %',
-            'AwayCS%': 'Away CS %',
+            'HomeCleanSheet%': 'Home CS %',
+            'AwayCleanSheet%': 'Away CS %',
+            'DisagreementFlag': 'Market Signal',
             'BestValuePick': 'Market Value Pick',
         })
         
@@ -516,7 +517,7 @@ with tab3:
         pref_cols = [
             'GW', 'Date', 'Home Team', 'Away Team', 'Status', 'Actual Score',
             'Home Win %', 'Draw %', 'Away Win %', 'Predicted / Final Score',
-            'Over 2.5 %', 'BTTS %', 'Home CS %', 'Away CS %', 'Market Value Pick'
+            'Over 2.5 %', 'BTTS %', 'Home CS %', 'Away CS %', 'Market Signal', 'Market Value Pick'
         ]
         cols_to_show = [c for c in pref_cols if c in display_preds.columns]
         fmt_map = {
@@ -528,6 +529,7 @@ with tab3:
             'Home CS %': '{:.1f}%',
             'Away CS %': '{:.1f}%',
             'Actual Score': lambda v: '-' if pd.isna(v) or v is None else str(v),
+            'Market Signal': lambda v: '-' if pd.isna(v) or v is None else str(v),
             'Market Value Pick': lambda v: '-' if pd.isna(v) or v is None else str(v),
         }
         fmt_map = {k: v for k, v in fmt_map.items() if k in cols_to_show}
@@ -542,7 +544,7 @@ with tab3:
         # Interactive Match Detail card showing explainability breakdown
         st.write("---")
         st.subheader("🔍 Match Prediction Driver Inspector")
-        st.write("Select any match from the filtered list below to view the human-readable explanation, secondary markets, and bookmaker edge comparison.")
+        st.write("Select any match from the filtered list below to view the human-readable explanation, implied fair odds, secondary markets, and bookmaker edge comparison.")
         
         fixture_options = filtered_preds.index.tolist()
         if fixture_options:
@@ -565,11 +567,14 @@ with tab3:
             
             col_o1, col_o2, col_o3 = st.columns(3)
             with col_o1:
-                st.metric(label=f" {match_row['HomeTeam']} Win %", value=f"{match_row['HomeWin%']:.1f}%")
+                fh = match_row.get('FairOddsH', round(100.0 / max(0.5, float(match_row['HomeWin%'])), 2))
+                st.metric(label=f" {match_row['HomeTeam']} Win % (Fair Odds: {fh:.2f})", value=f"{match_row['HomeWin%']:.1f}%")
             with col_o2:
-                st.metric(label=" Draw %", value=f"{match_row['Draw%']:.1f}%")
+                fd = match_row.get('FairOddsD', round(100.0 / max(0.5, float(match_row['Draw%'])), 2))
+                st.metric(label=f" Draw % (Fair Odds: {fd:.2f})", value=f"{match_row['Draw%']:.1f}%")
             with col_o3:
-                st.metric(label=f" {match_row['AwayTeam']} Win %", value=f"{match_row['AwayWin%']:.1f}%")
+                fa = match_row.get('FairOddsA', round(100.0 / max(0.5, float(match_row['AwayWin%'])), 2))
+                st.metric(label=f" {match_row['AwayTeam']} Win % (Fair Odds: {fa:.2f})", value=f"{match_row['AwayWin%']:.1f}%")
 
             if 'Over2.5%' in match_row and pd.notna(match_row['Over2.5%']):
                 col_s1, col_s2, col_s3, col_s4 = st.columns(4)
@@ -579,13 +584,18 @@ with tab3:
                     exp_str = f"{ehg:.2f} - {eag:.2f}" if (pd.notna(ehg) and pd.notna(eag)) else "-"
                     st.metric("Expected Goals (H - A)", exp_str)
                 with col_s2:
-                    st.metric("Over 2.5 Goals %", f"{match_row['Over2.5%']:.1f}%")
+                    st.metric("Over / Under 2.5 %", f"{match_row['Over2.5%']:.1f}% / {match_row.get('Under2.5%', 100.0 - match_row['Over2.5%']):.1f}%")
                 with col_s3:
                     st.metric("BTTS (Yes) %", f"{match_row['BTTS%']:.1f}%")
                 with col_s4:
-                    st.metric("Clean Sheet % (H / A)", f"{match_row['HomeCS%']:.1f}% / {match_row['AwayCS%']:.1f}%")
+                    h_cs = match_row.get('HomeCleanSheet%', np.nan)
+                    a_cs = match_row.get('AwayCleanSheet%', np.nan)
+                    cs_str = f"{h_cs:.1f}% / {a_cs:.1f}%" if (pd.notna(h_cs) and pd.notna(a_cs)) else "-"
+                    st.metric("Clean Sheet % (H / A)", cs_str)
 
             if 'MarketHomeWin%' in match_row and pd.notna(match_row['MarketHomeWin%']):
+                if match_row.get('DisagreementFlag') == "Strong Disagreement":
+                    st.warning(f"⚠️ **Strong Model vs. Market Disagreement** ({match_row['MarketDisagreement%']:.1f}% max probability gap vs. de-vigged bookmaker odds)")
                 col_m1, col_m2, col_m3, col_m4 = st.columns(4)
                 with col_m1:
                     st.metric("Mkt Implied Home %", f"{match_row['MarketHomeWin%']:.1f}%", delta=f"{match_row['EdgeHome%']:+.1f}% vs Mkt")
@@ -601,24 +611,39 @@ with tab3:
             explanation_text = match_row.get('Explanation', 'No explanation generated for this match.')
             st.info(f" **Model Factors & Explanations**:\n\n{explanation_text}")
 
-        # Value Edge Scanner (+EV Finder) across scheduled fixtures with live odds
+        # Value Edge Scanner (+EV Finder) & Strongest Disagreement Flags across matches with bookmaker odds
         if 'BestValueEV%' in preds_df.columns and 'Status' in preds_df.columns:
-            val_df = preds_df[(preds_df['Status'] == 'Scheduled') & (preds_df['BestValueEV%'].notna())].copy()
+            val_df = preds_df[preds_df['BestValueEV%'].notna()].copy()
             if not val_df.empty:
                 st.write("---")
                 st.subheader("💎 Model vs. Market Value Edge Scanner (+EV Finder)")
-                st.write("Upcoming fixtures ranked by Expected Value (+EV %) comparing our calibrated ensemble against de-vigged bookmaker odds.")
-                val_df = val_df.sort_values('BestValueEV%', ascending=False)
-                v_cols = [
-                    'MatchDay', 'Date', 'HomeTeam', 'AwayTeam',
-                    'HomeWin%', 'MarketHomeWin%', 'AwayWin%', 'MarketAwayWin%',
-                    'Over2.5%', 'MarketOver2.5%', 'BestValuePick', 'BestValueEV%'
-                ]
-                v_cols = [c for c in v_cols if c in val_df.columns]
-                v_fmt = {c: '{:.1f}%' for c in v_cols if c.endswith('%')}
-                if 'BestValueEV%' in v_fmt:
-                    v_fmt['BestValueEV%'] = '{:+.2f}%'
-                st.dataframe(val_df[v_cols].style.format(v_fmt), width='stretch', height=320, hide_index=True)
+                c_scan1, c_scan2 = st.columns(2)
+                with c_scan1:
+                    scan_scope = st.radio("Fixtures Scope:", ["Scheduled Only", "All With Bookmaker Odds"], horizontal=True, key="edge_scan_scope")
+                with c_scan2:
+                    scan_sort = st.radio("Rank By:", ["Highest Expected Value (+EV %)", "Strongest Market Disagreement (%)"], horizontal=True, key="edge_scan_sort")
+
+                if scan_scope == "Scheduled Only":
+                    val_df = val_df[val_df['Status'] == 'Scheduled']
+                sort_col = 'BestValueEV%' if scan_sort.startswith("Highest") else 'MarketDisagreement%'
+                if not val_df.empty:
+                    val_df = val_df.sort_values(sort_col, ascending=False)
+                    v_cols = [
+                        'MatchDay', 'Date', 'HomeTeam', 'AwayTeam', 'Status',
+                        'HomeWin%', 'FairOddsH', 'MarketHomeWin%', 'BestOddsH',
+                        'Over2.5%', 'MarketOver2.5%', 'MarketDisagreement%', 'DisagreementFlag',
+                        'BestValuePick', 'BestValueEV%'
+                    ]
+                    v_cols = [c for c in v_cols if c in val_df.columns]
+                    v_fmt = {c: '{:.1f}%' for c in v_cols if c.endswith('%')}
+                    for oc in ('FairOddsH', 'BestOddsH'):
+                        if oc in v_cols:
+                            v_fmt[oc] = '{:.2f}'
+                    if 'BestValueEV%' in v_fmt:
+                        v_fmt['BestValueEV%'] = '{:+.2f}%'
+                    st.dataframe(val_df[v_cols].style.format(v_fmt), width='stretch', height=320, hide_index=True)
+                else:
+                    st.info("No scheduled fixtures currently have published bookmaker odds; switch scope to view recent Gameweek closing market benchmarks.")
 
 
 # ------------------------------------------------------------------------------

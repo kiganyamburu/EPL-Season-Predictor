@@ -493,9 +493,10 @@ def extract_secondary_markets(score_matrix):
 
     return {
         'Over2.5%': round(p_over_25, 2),
+        'Under2.5%': round(100.0 - p_over_25, 2),
         'BTTS%': round(p_btts, 2),
-        'HomeCS%': round(p_home_cs, 2),
-        'AwayCS%': round(p_away_cs, 2),
+        'HomeCleanSheet%': round(p_home_cs, 2),
+        'AwayCleanSheet%': round(p_away_cs, 2),
         'ExpHomeGoals': round(exp_h, 2),
         'ExpAwayGoals': round(exp_a, 2),
     }

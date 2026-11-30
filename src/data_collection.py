@@ -844,16 +844,80 @@ def download_current_season_results(raw_dir='data/raw/historical'):
     return df
 
 
+def _fetch_the_odds_api_rows():
+    """Optional supplemental live odds feed via The Odds API when THE_ODDS_API_KEY env var is set."""
+    api_key = os.environ.get('THE_ODDS_API_KEY', '').strip()
+    if not api_key:
+        return pd.DataFrame()
+    url = "https://api.the-odds-api.com/v4/sports/soccer_epl/odds/"
+    try:
+        resp = requests.get(
+            url,
+            params={'apiKey': api_key, 'regions': 'uk,eu', 'markets': 'h2h,totals', 'oddsFormat': 'decimal'},
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            return pd.DataFrame()
+        rows = []
+        for ev in resp.json():
+            home = clean_team_name(ev.get('home_team', ''))
+            away = clean_team_name(ev.get('away_team', ''))
+            date_str = str(ev.get('commence_time', ''))[:10]
+            h_prices, d_prices, a_prices, o25_prices, u25_prices = [], [], [], [], []
+            for bm in ev.get('bookmakers', []):
+                for mkt in bm.get('markets', []):
+                    mkey = mkt.get('key')
+                    if mkey == 'h2h':
+                        for oc in mkt.get('outcomes', []):
+                            nm = clean_team_name(oc.get('name', ''))
+                            pr = float(oc.get('price', 0))
+                            if pr > 1.0:
+                                if nm == home:
+                                    h_prices.append(pr)
+                                elif nm == away:
+                                    a_prices.append(pr)
+                                elif oc.get('name', '').lower() == 'draw':
+                                    d_prices.append(pr)
+                    elif mkey == 'totals':
+                        for oc in mkt.get('outcomes', []):
+                            if oc.get('point') == 2.5 and float(oc.get('price', 0)) > 1.0:
+                                if oc.get('name') == 'Over':
+                                    o25_prices.append(float(oc['price']))
+                                elif oc.get('name') == 'Under':
+                                    u25_prices.append(float(oc['price']))
+            if h_prices and d_prices and a_prices:
+                rows.append({
+                    'Div': 'E0',
+                    'Date': date_str,
+                    'HomeTeam': home,
+                    'AwayTeam': away,
+                    'AvgH': round(sum(h_prices) / len(h_prices), 3),
+                    'AvgD': round(sum(d_prices) / len(d_prices), 3),
+                    'AvgA': round(sum(a_prices) / len(a_prices), 3),
+                    'MaxH': round(max(h_prices), 3),
+                    'MaxD': round(max(d_prices), 3),
+                    'MaxA': round(max(a_prices), 3),
+                    'Avg>2.5': round(sum(o25_prices) / len(o25_prices), 3) if o25_prices else np.nan,
+                    'Avg<2.5': round(sum(u25_prices) / len(u25_prices), 3) if u25_prices else np.nan,
+                    'Max>2.5': round(max(o25_prices), 3) if o25_prices else np.nan,
+                })
+        return pd.DataFrame(rows)
+    except Exception as e:
+        print(f"Warning: The Odds API fetch skipped ({e}).")
+        return pd.DataFrame()
+
+
 def download_upcoming_odds(raw_dir='data/raw'):
     """
     Download upcoming EPL fixture bookmaker odds (1X2, Over/Under 2.5, Asian Handicap)
-    from football-data.co.uk/fixtures.csv and cache to data/raw/upcoming_odds.csv.
-    Falls back cleanly to cached CSV if offline.
+    from football-data.co.uk/fixtures.csv and optionally supplement from The Odds API
+    when THE_ODDS_API_KEY is set. Falls back cleanly to cached CSV if offline.
     """
     os.makedirs(raw_dir, exist_ok=True)
     dest_path = os.path.join(raw_dir, "upcoming_odds.csv")
     url = "https://www.football-data.co.uk/fixtures.csv"
 
+    frames = []
     try:
         headers = {'User-Agent': 'Mozilla/5.0'}
         resp = requests.get(url, timeout=15, headers=headers)
@@ -866,11 +930,19 @@ def download_upcoming_odds(raw_dir='data/raw'):
             if not e0.empty:
                 e0['HomeTeam'] = e0['HomeTeam'].apply(clean_team_name)
                 e0['AwayTeam'] = e0['AwayTeam'].apply(clean_team_name)
-                e0.to_csv(dest_path, index=False)
-                print(f"Synced {len(e0)} upcoming EPL odds rows to {dest_path}")
-                return e0
+                frames.append(e0)
     except Exception as e:
         print(f"Warning: could not fetch live upcoming odds ({e}); keeping cached CSV if present.")
+
+    odds_api_df = _fetch_the_odds_api_rows()
+    if not odds_api_df.empty:
+        frames.append(odds_api_df)
+
+    if frames:
+        merged = pd.concat(frames, ignore_index=True).drop_duplicates(subset=['HomeTeam', 'AwayTeam'], keep='first')
+        merged.to_csv(dest_path, index=False)
+        print(f"Synced {len(merged)} upcoming EPL odds rows to {dest_path}")
+        return merged
 
     if os.path.exists(dest_path):
         df = pd.read_csv(dest_path, on_bad_lines='skip').dropna(subset=['HomeTeam', 'AwayTeam']).copy()

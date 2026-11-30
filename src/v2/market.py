@@ -188,24 +188,39 @@ def attach_market_value_edges(
     min_ev_threshold=2.0,
 ):
     """
-    Enrich predictions DataFrame with de-vigged bookmaker implied probabilities,
-    best available decimal odds, model-vs-market edge (%), and best +EV pick.
+    Enrich predictions DataFrame with model Implied Fair Odds, de-vigged bookmaker implied
+    probabilities, best available decimal odds, model-vs-market edge (%), disagreement flag,
+    and best +EV pick.
     """
     out = preds_df.copy()
     odds_map = _load_odds_lookup(upcoming_odds_path, hist_e0_path)
 
     cols_out = {
+        'FairOddsH': [], 'FairOddsD': [], 'FairOddsA': [], 'FairOddsO25': [],
         'MarketHomeWin%': [], 'MarketDraw%': [], 'MarketAwayWin%': [], 'MarketOver2.5%': [],
         'BestOddsH': [], 'BestOddsD': [], 'BestOddsA': [], 'BestOddsO25': [],
         'EdgeHome%': [], 'EdgeDraw%': [], 'EdgeAway%': [], 'EdgeOver2.5%': [],
+        'MarketDisagreement%': [], 'DisagreementFlag': [],
         'BestValuePick': [], 'BestValueEV%': [],
     }
 
     for _, row in out.iterrows():
+        mod_h = float(row['HomeWin%'])
+        mod_d = float(row['Draw%'])
+        mod_a = float(row['AwayWin%'])
+        mod_o25 = float(row['Over2.5%']) if ('Over2.5%' in row and pd.notna(row['Over2.5%'])) else np.nan
+
+        cols_out['FairOddsH'].append(round(100.0 / max(0.5, mod_h), 2))
+        cols_out['FairOddsD'].append(round(100.0 / max(0.5, mod_d), 2))
+        cols_out['FairOddsA'].append(round(100.0 / max(0.5, mod_a), 2))
+        cols_out['FairOddsO25'].append(round(100.0 / max(0.5, mod_o25), 2) if pd.notna(mod_o25) else np.nan)
+
         orow = odds_map.get((row['HomeTeam'], row['AwayTeam']))
         if orow is None:
             for k in cols_out:
-                cols_out[k].append(None if k == 'BestValuePick' else np.nan)
+                if k.startswith('FairOdds'):
+                    continue
+                cols_out[k].append(None if k in ('BestValuePick', 'DisagreementFlag') else np.nan)
             continue
 
         h_imp_odds = _pick_first_valid(orow, ['AvgH', 'BFEH', 'B365H', 'PSH', 'BWH'])
@@ -228,15 +243,17 @@ def attach_market_value_edges(
         mo25_pct = round(mo25_p * 100.0, 2) if mo25_p is not None else np.nan
         best_o25 = _pick_first_valid(orow, ['Max>2.5', 'B365>2.5', 'Avg>2.5'])
 
-        mod_h = float(row['HomeWin%'])
-        mod_d = float(row['Draw%'])
-        mod_a = float(row['AwayWin%'])
-        mod_o25 = float(row['Over2.5%']) if ('Over2.5%' in row and pd.notna(row['Over2.5%'])) else np.nan
-
         edge_h = round(mod_h - mh_pct, 2) if pd.notna(mh_pct) else np.nan
         edge_d = round(mod_d - md_pct, 2) if pd.notna(md_pct) else np.nan
         edge_a = round(mod_a - ma_pct, 2) if pd.notna(ma_pct) else np.nan
         edge_o25 = round(mod_o25 - mo25_pct, 2) if (pd.notna(mod_o25) and pd.notna(mo25_pct)) else np.nan
+
+        if pd.notna(edge_h) and pd.notna(edge_d) and pd.notna(edge_a):
+            max_disagree = round(max(abs(edge_h), abs(edge_d), abs(edge_a)), 2)
+            flag = "Strong Disagreement" if max_disagree >= 10.0 else ("Moderate" if max_disagree >= 5.0 else "Aligned")
+        else:
+            max_disagree = np.nan
+            flag = None
 
         candidates = []
         for label, mod_p, b_odds in (
@@ -269,6 +286,8 @@ def attach_market_value_edges(
         cols_out['EdgeDraw%'].append(edge_d)
         cols_out['EdgeAway%'].append(edge_a)
         cols_out['EdgeOver2.5%'].append(edge_o25)
+        cols_out['MarketDisagreement%'].append(max_disagree)
+        cols_out['DisagreementFlag'].append(flag)
 
     for k, vals in cols_out.items():
         out[k] = vals
