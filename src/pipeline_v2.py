@@ -16,12 +16,13 @@ from src.v2.injuries import InjuryTracker
 from src.v2.congestion import calculate_rest_days, add_congestion_features
 from src.v2.promoted import get_promoted_teams, blend_promoted_predictions
 from src.v2.elo_dynamic import update_elos, get_expected_scores
-from src.v2.market import evaluate_market_benchmark, extract_market_probs
+from src.v2.market import evaluate_market_benchmark, extract_market_probs, attach_market_value_edges
 from src.v2.bayesian_form import initialize_form, update_form_state, adjust_goals_with_form
 from src.v2.explain import explain_match_prediction
 from src.models import (
     DixonColesModel, XGBoostPredictor, blend_predictions,
-    apply_temperature_scaling, fit_temperature_scaler, fit_ensemble_and_temperature
+    apply_temperature_scaling, fit_temperature_scaler, fit_ensemble_and_temperature,
+    rescale_score_matrix, extract_secondary_markets
 )
 from src.simulation_state import SimulationFeatureState
 
@@ -721,6 +722,9 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                 p_1 = apply_temperature_scaling(np.array([b_1['AwayWin'], b_1['Draw'], b_1['HomeWin']]), cal_temp)
                 mean_a, mean_d, mean_h = float(p_1[0]), float(p_1[1]), float(p_1[2])
 
+                rescaled_mat_1 = rescale_score_matrix(dc_1['ScoreMatrix'], mean_h, mean_d, mean_a)
+                sec_1 = extract_secondary_markets(rescaled_mat_1)
+
                 explain_str = explain_match_prediction(
                     home, away, date.strftime('%Y-%m-%d'),
                     rec_h_elo, rec_a_elo,
@@ -740,6 +744,7 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                     'Draw%': round(mean_d * 100, 2),
                     'AwayWin%': round(mean_a * 100, 2),
                     'MostLikelyScore': f"{actual_hg}-{actual_ag}",
+                    **sec_1,
                     'Explanation': f"**Final Result: {actual_hg} - {actual_ag}** (Completed in Gameweek {matchday}). " + explain_str
                 })
             if not already_in_hist:
@@ -910,6 +915,7 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
             mean_score_matrix = score_matrices.mean(axis=0)
             max_idx = np.unravel_index(np.argmax(mean_score_matrix), mean_score_matrix.shape)
             ml_score = f"{max_idx[0]}-{max_idx[1]}"
+            sec_sched = extract_secondary_markets(mean_score_matrix)
 
             explain_str = explain_match_prediction(
                 home, away, date.strftime('%Y-%m-%d'),
@@ -930,14 +936,16 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                 'Draw%': round(mean_d * 100, 2),
                 'AwayWin%': round(mean_a * 100, 2),
                 'MostLikelyScore': ml_score,
+                **sec_sched,
                 'Explanation': explain_str
             })
 
     if save_outputs:
         preds_df = pd.DataFrame(preds_output)
+        preds_df = attach_market_value_edges(preds_df)
         os.makedirs('output', exist_ok=True)
         preds_df.to_csv('output/predictions.csv', index=False)
-        print("Saved v2 predictions (with explainability layer) to output/predictions.csv")
+        print("Saved v2 predictions (with secondary markets & market edges) to output/predictions.csv")
     
     # Ranks computation
     # sort desc: gf, gd, points

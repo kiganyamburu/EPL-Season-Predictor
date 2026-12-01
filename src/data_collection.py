@@ -844,6 +844,42 @@ def download_current_season_results(raw_dir='data/raw/historical'):
     return df
 
 
+def download_upcoming_odds(raw_dir='data/raw'):
+    """
+    Download upcoming EPL fixture bookmaker odds (1X2, Over/Under 2.5, Asian Handicap)
+    from football-data.co.uk/fixtures.csv and cache to data/raw/upcoming_odds.csv.
+    Falls back cleanly to cached CSV if offline.
+    """
+    os.makedirs(raw_dir, exist_ok=True)
+    dest_path = os.path.join(raw_dir, "upcoming_odds.csv")
+    url = "https://www.football-data.co.uk/fixtures.csv"
+
+    try:
+        headers = {'User-Agent': 'Mozilla/5.0'}
+        resp = requests.get(url, timeout=15, headers=headers)
+        if resp.status_code == 200 and len(resp.content) > 100:
+            import io
+            text = resp.content.decode('utf-8-sig', errors='replace')
+            raw_df = pd.read_csv(io.StringIO(text), on_bad_lines='skip')
+            div_col = 'Div' if 'Div' in raw_df.columns else raw_df.columns[0]
+            e0 = raw_df[raw_df[div_col] == 'E0'].dropna(subset=['HomeTeam', 'AwayTeam']).copy()
+            if not e0.empty:
+                e0['HomeTeam'] = e0['HomeTeam'].apply(clean_team_name)
+                e0['AwayTeam'] = e0['AwayTeam'].apply(clean_team_name)
+                e0.to_csv(dest_path, index=False)
+                print(f"Synced {len(e0)} upcoming EPL odds rows to {dest_path}")
+                return e0
+    except Exception as e:
+        print(f"Warning: could not fetch live upcoming odds ({e}); keeping cached CSV if present.")
+
+    if os.path.exists(dest_path):
+        df = pd.read_csv(dest_path, on_bad_lines='skip').dropna(subset=['HomeTeam', 'AwayTeam']).copy()
+        df['HomeTeam'] = df['HomeTeam'].apply(clean_team_name)
+        df['AwayTeam'] = df['AwayTeam'].apply(clean_team_name)
+        return df
+    return pd.DataFrame()
+
+
 def _parse_fpl_return_date(news, start_dt, status):
     """Estimate injury end date from FPL player news string, anchored to season calendar."""
     season_end_year = start_dt.year + 1 if start_dt.month >= 7 else start_dt.year
@@ -973,6 +1009,7 @@ def sync_live_fixtures_and_results(raw_dir='data/raw', hist_dir='data/raw/histor
     fixtures_csv_path = os.path.join(raw_dir, "fixtures_raw.csv")
 
     e0_df = download_current_season_results(raw_dir=hist_dir)
+    download_upcoming_odds(raw_dir=raw_dir)
     e0_scores = {}
     if not e0_df.empty:
         for _, r in e0_df.iterrows():

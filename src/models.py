@@ -438,3 +438,64 @@ def fit_ensemble_and_temperature(
             best_x = (float(res.x[0]), float(res.x[1]))
 
     return float(best_x[0]), float(best_x[1])
+
+
+def rescale_score_matrix(score_matrix, p_home, p_draw, p_away):
+    """
+    Rescale home-win (lower triangle), draw (diagonal), and away-win (upper triangle)
+    quadrants of a bivariate score matrix to match ensemble 1X2 probabilities exactly.
+    """
+    mat = np.asarray(score_matrix, dtype=float).copy()
+    if mat.ndim != 2 or mat.shape[0] != mat.shape[1]:
+        return mat
+    m = mat.shape[0]
+    x_c, y_c = np.meshgrid(np.arange(m), np.arange(m), indexing='ij')
+    mask_h = x_c > y_c
+    mask_d = x_c == y_c
+    mask_a = x_c < y_c
+
+    sum_h = float(mat[mask_h].sum())
+    sum_d = float(mat[mask_d].sum())
+    sum_a = float(mat[mask_a].sum())
+
+    if sum_h > 0:
+        mat[mask_h] *= float(p_home) / sum_h
+    if sum_d > 0:
+        mat[mask_d] *= float(p_draw) / sum_d
+    if sum_a > 0:
+        mat[mask_a] *= float(p_away) / sum_a
+
+    total = float(mat.sum())
+    if total > 0:
+        mat /= total
+    return mat
+
+
+def extract_secondary_markets(score_matrix):
+    """
+    Derive secondary goal & clean-sheet probabilities (%) and expected goals
+    from an (M+1, M+1) bivariate score probability matrix (rows=home, cols=away).
+    """
+    mat = np.asarray(score_matrix, dtype=float)
+    total = float(mat.sum())
+    if total > 0:
+        mat = mat / total
+    m = mat.shape[0]
+    goals = np.arange(m, dtype=float)
+    goal_sums = np.add.outer(goals, goals)
+
+    p_over_25 = float(mat[goal_sums >= 3.0].sum()) * 100.0
+    p_btts = float(mat[1:, 1:].sum()) * 100.0 if m > 1 else 0.0
+    p_home_cs = float(mat[:, 0].sum()) * 100.0
+    p_away_cs = float(mat[0, :].sum()) * 100.0
+    exp_h = float(np.dot(goals, mat.sum(axis=1)))
+    exp_a = float(np.dot(goals, mat.sum(axis=0)))
+
+    return {
+        'Over2.5%': round(p_over_25, 2),
+        'BTTS%': round(p_btts, 2),
+        'HomeCS%': round(p_home_cs, 2),
+        'AwayCS%': round(p_away_cs, 2),
+        'ExpHomeGoals': round(exp_h, 2),
+        'ExpAwayGoals': round(exp_a, 2),
+    }

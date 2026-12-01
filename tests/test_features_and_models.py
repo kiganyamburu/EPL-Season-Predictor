@@ -19,10 +19,13 @@ from src.models import (
     apply_temperature_scaling,
     fit_temperature_scaler,
     fit_ensemble_and_temperature,
+    rescale_score_matrix,
+    extract_secondary_markets,
 )
 from src.pipeline_v2 import _infer_target_season, fit_dynamic_temperature
 from src.v2.config import get_v2_config, load_calibrated_temperature, CALIBRATION_TEMP
 from src.v2.injuries import InjuryTracker
+from src.v2.market import de_vig_two_way, attach_market_value_edges
 from src.v2.calibration import (
     build_prematch_calibration_df,
     compute_calibration_curve,
@@ -425,6 +428,50 @@ def test_dixon_coles_team_specific_hfa_and_ensemble_stacking():
     w_dc, temp = fit_ensemble_and_temperature(dc_good, xgb_flat, y_true)
     assert w_dc > 0.70
     assert 0.5 <= temp <= 3.0
+
+
+def test_secondary_markets_and_market_value_edges(tmp_path):
+    # Matrix with 60% at 2-1 (Over 2.5 & BTTS & Home Win) and 40% at 0-0 (Draw & both CS)
+    mat = np.zeros((4, 4))
+    mat[2, 1] = 0.60
+    mat[0, 0] = 0.40
+    sec = extract_secondary_markets(mat)
+    assert sec["Over2.5%"] == pytest.approx(60.0)
+    assert sec["BTTS%"] == pytest.approx(60.0)
+    assert sec["HomeCS%"] == pytest.approx(40.0)
+    assert sec["AwayCS%"] == pytest.approx(40.0)
+    assert sec["ExpHomeGoals"] == pytest.approx(1.20)
+    assert sec["ExpAwayGoals"] == pytest.approx(0.60)
+
+    rescaled = rescale_score_matrix(mat, 0.50, 0.50, 0.0)
+    assert rescaled[2, 1] == pytest.approx(0.50)
+    assert rescaled[0, 0] == pytest.approx(0.50)
+
+    # Two-way de-vig removes overround cleanly
+    p_o, p_u = de_vig_two_way(2.0, 2.0)
+    assert p_o == pytest.approx(0.5)
+    assert p_u == pytest.approx(0.5)
+
+    odds_csv = tmp_path / "upcoming_odds.csv"
+    pd.DataFrame([
+        {
+            "Div": "E0", "Date": "03/12/2026", "HomeTeam": "Tottenham", "AwayTeam": "Fulham",
+            "B365H": 2.20, "B365D": 3.50, "B365A": 3.40,
+            "AvgH": 2.15, "AvgD": 3.45, "AvgA": 3.45,
+            "MaxH": 2.25, "MaxD": 3.60, "MaxA": 3.50,
+            "B365>2.5": 1.85, "B365<2.5": 1.95, "Avg>2.5": 1.82, "Avg<2.5": 1.98, "Max>2.5": 1.90,
+        }
+    ]).to_csv(odds_csv, index=False)
+
+    preds = pd.DataFrame([
+        {"MatchDay": 13, "HomeTeam": "Tottenham", "AwayTeam": "Fulham", "HomeWin%": 55.0, "Draw%": 25.0, "AwayWin%": 20.0, "Over2.5%": 58.0}
+    ])
+    enriched = attach_market_value_edges(preds, upcoming_odds_path=str(odds_csv), hist_e0_path=str(tmp_path / "missing.csv"))
+    assert enriched.loc[0, "MarketHomeWin%"] < 55.0
+    assert enriched.loc[0, "EdgeHome%"] > 5.0
+    assert enriched.loc[0, "BestValueEV%"] > 10.0
+    assert "Tottenham Win" in str(enriched.loc[0, "BestValuePick"])
+
 
 
 

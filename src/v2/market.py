@@ -24,9 +24,21 @@ def de_vig_odds(h_odds, d_odds, a_odds):
     
     return p_h, p_d, p_a
 
+
+def de_vig_two_way(odds_a, odds_b):
+    """Remove bookmaker overround from a two-way market (e.g. Over/Under 2.5)."""
+    if pd.isna(odds_a) or pd.isna(odds_b) or odds_a <= 0 or odds_b <= 0:
+        return None, None
+    imp_a = 1.0 / float(odds_a)
+    imp_b = 1.0 / float(odds_b)
+    tot = imp_a + imp_b
+    return imp_a / tot, imp_b / tot
+
 def _attach_historical_odds_if_missing(df):
     """Load bookmaker closing odds from raw historical E0 CSVs if absent in df."""
     bookmakers = [
+        ('AvgH', 'AvgD', 'AvgA'),
+        ('BFEH', 'BFED', 'BFEA'),
         ('B365H', 'B365D', 'B365A'),
         ('PSH', 'PSD', 'PSA'),
         ('BWH', 'BWD', 'BWA'),
@@ -73,6 +85,8 @@ def extract_market_probs(df):
     
     # Try different bookmakers in order of preference
     bookmakers = [
+        ('AvgH', 'AvgD', 'AvgA'),
+        ('BFEH', 'BFED', 'BFEA'),
         ('B365H', 'B365D', 'B365A'),
         ('PSH', 'PSD', 'PSA'),
         ('BWH', 'BWD', 'BWA'),
@@ -137,3 +151,125 @@ def evaluate_market_benchmark(true_labels, model_probs, test_df):
         'disagreement_error_correlation': corr,
         'market_probs': market_probs
     }
+
+
+def _pick_first_valid(row, cols):
+    for c in cols:
+        if c in row and pd.notna(row[c]):
+            val = float(row[c])
+            if val > 1.0:
+                return val
+    return np.nan
+
+
+def _load_odds_lookup(upcoming_odds_path='data/raw/upcoming_odds.csv', hist_e0_path='data/raw/historical/E0_2627.csv'):
+    """Build (HomeTeam, AwayTeam) -> market odds dict prioritizing upcoming live odds."""
+    from src.data_collection import clean_team_name
+
+    odds_map = {}
+    for path in (hist_e0_path, upcoming_odds_path):
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            odf = pd.read_csv(path, on_bad_lines='skip').dropna(subset=['HomeTeam', 'AwayTeam']).copy()
+            odf['HomeTeam'] = odf['HomeTeam'].apply(clean_team_name)
+            odf['AwayTeam'] = odf['AwayTeam'].apply(clean_team_name)
+            for _, row in odf.iterrows():
+                odds_map[(row['HomeTeam'], row['AwayTeam'])] = row
+        except Exception as e:
+            print(f"Warning: could not parse market odds from {path}: {e}")
+    return odds_map
+
+
+def attach_market_value_edges(
+    preds_df,
+    upcoming_odds_path='data/raw/upcoming_odds.csv',
+    hist_e0_path='data/raw/historical/E0_2627.csv',
+    min_ev_threshold=2.0,
+):
+    """
+    Enrich predictions DataFrame with de-vigged bookmaker implied probabilities,
+    best available decimal odds, model-vs-market edge (%), and best +EV pick.
+    """
+    out = preds_df.copy()
+    odds_map = _load_odds_lookup(upcoming_odds_path, hist_e0_path)
+
+    cols_out = {
+        'MarketHomeWin%': [], 'MarketDraw%': [], 'MarketAwayWin%': [], 'MarketOver2.5%': [],
+        'BestOddsH': [], 'BestOddsD': [], 'BestOddsA': [], 'BestOddsO25': [],
+        'EdgeHome%': [], 'EdgeDraw%': [], 'EdgeAway%': [], 'EdgeOver2.5%': [],
+        'BestValuePick': [], 'BestValueEV%': [],
+    }
+
+    for _, row in out.iterrows():
+        orow = odds_map.get((row['HomeTeam'], row['AwayTeam']))
+        if orow is None:
+            for k in cols_out:
+                cols_out[k].append(None if k == 'BestValuePick' else np.nan)
+            continue
+
+        h_imp_odds = _pick_first_valid(orow, ['AvgH', 'BFEH', 'B365H', 'PSH', 'BWH'])
+        d_imp_odds = _pick_first_valid(orow, ['AvgD', 'BFED', 'B365D', 'PSD', 'BWD'])
+        a_imp_odds = _pick_first_valid(orow, ['AvgA', 'BFEA', 'B365A', 'PSA', 'BWA'])
+
+        if pd.notna(h_imp_odds) and pd.notna(d_imp_odds) and pd.notna(a_imp_odds):
+            mh, md, ma = de_vig_odds(h_imp_odds, d_imp_odds, a_imp_odds)
+            mh_pct, md_pct, ma_pct = round(mh * 100.0, 2), round(md * 100.0, 2), round(ma * 100.0, 2)
+        else:
+            mh_pct = md_pct = ma_pct = np.nan
+
+        best_h = _pick_first_valid(orow, ['MaxH', 'B365H', 'AvgH'])
+        best_d = _pick_first_valid(orow, ['MaxD', 'B365D', 'AvgD'])
+        best_a = _pick_first_valid(orow, ['MaxA', 'B365A', 'AvgA'])
+
+        o25_imp = _pick_first_valid(orow, ['Avg>2.5', 'B365>2.5'])
+        u25_imp = _pick_first_valid(orow, ['Avg<2.5', 'B365<2.5'])
+        mo25_p, _ = de_vig_two_way(o25_imp, u25_imp)
+        mo25_pct = round(mo25_p * 100.0, 2) if mo25_p is not None else np.nan
+        best_o25 = _pick_first_valid(orow, ['Max>2.5', 'B365>2.5', 'Avg>2.5'])
+
+        mod_h = float(row['HomeWin%'])
+        mod_d = float(row['Draw%'])
+        mod_a = float(row['AwayWin%'])
+        mod_o25 = float(row['Over2.5%']) if ('Over2.5%' in row and pd.notna(row['Over2.5%'])) else np.nan
+
+        edge_h = round(mod_h - mh_pct, 2) if pd.notna(mh_pct) else np.nan
+        edge_d = round(mod_d - md_pct, 2) if pd.notna(md_pct) else np.nan
+        edge_a = round(mod_a - ma_pct, 2) if pd.notna(ma_pct) else np.nan
+        edge_o25 = round(mod_o25 - mo25_pct, 2) if (pd.notna(mod_o25) and pd.notna(mo25_pct)) else np.nan
+
+        candidates = []
+        for label, mod_p, b_odds in (
+            (f"{row['HomeTeam']} Win", mod_h, best_h),
+            ("Draw", mod_d, best_d),
+            (f"{row['AwayTeam']} Win", mod_a, best_a),
+            ("Over 2.5 Goals", mod_o25, best_o25),
+        ):
+            if pd.notna(mod_p) and pd.notna(b_odds) and b_odds > 1.0:
+                ev_pct = ((mod_p / 100.0) * float(b_odds) - 1.0) * 100.0
+                candidates.append((ev_pct, f"{label} @ {b_odds:.2f} (+{ev_pct:.1f}% EV)"))
+
+        if candidates:
+            best_ev, best_str = max(candidates, key=lambda x: x[0])
+            cols_out['BestValueEV%'].append(round(best_ev, 2))
+            cols_out['BestValuePick'].append(best_str if best_ev >= min_ev_threshold else "No Edge")
+        else:
+            cols_out['BestValueEV%'].append(np.nan)
+            cols_out['BestValuePick'].append(None)
+
+        cols_out['MarketHomeWin%'].append(mh_pct)
+        cols_out['MarketDraw%'].append(md_pct)
+        cols_out['MarketAwayWin%'].append(ma_pct)
+        cols_out['MarketOver2.5%'].append(mo25_pct)
+        cols_out['BestOddsH'].append(round(best_h, 2) if pd.notna(best_h) else np.nan)
+        cols_out['BestOddsD'].append(round(best_d, 2) if pd.notna(best_d) else np.nan)
+        cols_out['BestOddsA'].append(round(best_a, 2) if pd.notna(best_a) else np.nan)
+        cols_out['BestOddsO25'].append(round(best_o25, 2) if pd.notna(best_o25) else np.nan)
+        cols_out['EdgeHome%'].append(edge_h)
+        cols_out['EdgeDraw%'].append(edge_d)
+        cols_out['EdgeAway%'].append(edge_a)
+        cols_out['EdgeOver2.5%'].append(edge_o25)
+
+    for k, vals in cols_out.items():
+        out[k] = vals
+    return out

@@ -6,9 +6,13 @@ import pandas as pd
 from scipy.special import gammaln
 
 from src.feature_engineering import _load_manager_spell_lookup
-from src.models import DixonColesModel, XGBoostPredictor, blend_predictions
+from src.models import (
+    DixonColesModel, XGBoostPredictor, blend_predictions,
+    rescale_score_matrix, extract_secondary_markets
+)
 from src.pipeline_v2 import _build_xgb_features, _load_transfer_lookup
 from src.simulation_state import SimulationFeatureState
+from src.v2.market import attach_market_value_edges
 
 
 def run_season_simulations(
@@ -192,10 +196,13 @@ def run_season_simulations(
                 x_1 = np.array([[feat_1[c] for c in feature_names]], dtype=np.float32)
                 xp_1 = xgb_predictor.model.predict_proba(x_1)[0]
                 dc_1 = dc_model.predict_match_probabilities(home, away, max_goals=max_goals)
-                blended = blend_predictions(
+                b_1 = blend_predictions(
                     dc_1,
                     {'HomeWin': float(xp_1[2]), 'Draw': float(xp_1[1]), 'AwayWin': float(xp_1[0])},
                     dc_weight=dc_weight,
+                )
+                sec_1 = extract_secondary_markets(
+                    rescale_score_matrix(dc_1['ScoreMatrix'], b_1['HomeWin'], b_1['Draw'], b_1['AwayWin'])
                 )
                 preds_output.append({
                     'MatchDay': matchday,
@@ -204,10 +211,11 @@ def run_season_simulations(
                     'AwayTeam': away,
                     'Status': 'Completed',
                     'ActualScore': f"{actual_hg}-{actual_ag}",
-                    'HomeWin%': round(blended['HomeWin'] * 100, 2),
-                    'Draw%': round(blended['Draw'] * 100, 2),
-                    'AwayWin%': round(blended['AwayWin'] * 100, 2),
+                    'HomeWin%': round(b_1['HomeWin'] * 100, 2),
+                    'Draw%': round(b_1['Draw'] * 100, 2),
+                    'AwayWin%': round(b_1['AwayWin'] * 100, 2),
                     'MostLikelyScore': f"{actual_hg}-{actual_ag}",
+                    **sec_1,
                 })
             if hist_row is None:
                 sim_state.advance_after_match(
@@ -300,6 +308,7 @@ def run_season_simulations(
         if save_outputs:
             mean_score_matrix = score_matrices.mean(axis=0)
             max_idx = np.unravel_index(np.argmax(mean_score_matrix), mean_score_matrix.shape)
+            sec_sched = extract_secondary_markets(mean_score_matrix)
             preds_output.append({
                 'MatchDay': matchday,
                 'Date': date.strftime('%Y-%m-%d'),
@@ -311,10 +320,12 @@ def run_season_simulations(
                 'Draw%': round(float(blend_d.mean()) * 100, 2),
                 'AwayWin%': round(float(blend_a.mean()) * 100, 2),
                 'MostLikelyScore': f"{max_idx[0]}-{max_idx[1]}",
+                **sec_sched,
             })
 
     if save_outputs:
         preds_df = pd.DataFrame(preds_output)
+        preds_df = attach_market_value_edges(preds_df)
         os.makedirs('output', exist_ok=True)
         preds_df.to_csv('output/predictions.csv', index=False)
         print("Saved predictions to output/predictions.csv")
