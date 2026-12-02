@@ -1,8 +1,9 @@
 {
-  "calibration_temp": 1.4048,
+  "calibration_temp": 1.4268,
+  "dc_weight": 0.5093,
   "validation_season": "2025-2026",
-  "pre_cal_logloss": 1.0423,
-  "post_cal_logloss": 1.0322,
+  "pre_cal_logloss": 1.0414,
+  "post_cal_logloss": 1.0317,
   "n_matches": 380,
   "target_season": "2026-2027"
 }

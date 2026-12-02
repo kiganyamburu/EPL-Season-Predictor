@@ -6,6 +6,7 @@ import pytest
 from src.feature_engineering import (
     calculate_elo_ratings,
     calculate_rolling_features,
+    calculate_h2h_features,
     identify_promoted_teams,
     add_market_values_and_managers,
     _compute_prior_season_percentiles,
@@ -17,9 +18,11 @@ from src.models import (
     blend_predictions,
     apply_temperature_scaling,
     fit_temperature_scaler,
+    fit_ensemble_and_temperature,
 )
 from src.pipeline_v2 import _infer_target_season, fit_dynamic_temperature
 from src.v2.config import get_v2_config, load_calibrated_temperature, CALIBRATION_TEMP
+from src.v2.injuries import InjuryTracker
 from src.v2.calibration import (
     build_prematch_calibration_df,
     compute_calibration_curve,
@@ -329,6 +332,100 @@ def test_v1_simulation_post_gw10_state_and_matchday_integrity():
     pts_map = dict(zip(summary["Team"], summary["ExpectedPoints"]))
     assert pts_map["Arsenal"] == pytest.approx(3.0)
     assert pts_map["Liverpool"] == pytest.approx(3.0)
+
+
+def test_split_ewma_finishing_corners_and_h2h_zero_leakage():
+    rows = pd.DataFrame([
+        # Match 0: Arsenal away at Chelsea -> low xG (0.5)
+        {"Season": "2024-2025", "Date": "2024-08-17", "HomeTeam": "Chelsea", "AwayTeam": "Arsenal",
+         "FTHG": 2, "FTAG": 0, "FTR": "H", "HS": 12, "AS": 6, "HST": 5, "AST": 2, "HxG": 1.8, "AxG": 0.5,
+         "HC": 8, "AC": 2, "HF": 10, "AF": 14, "HY": 1, "AY": 3},
+        # Match 1: Arsenal home vs Leeds -> high xG (3.0) & high finishing
+        {"Season": "2024-2025", "Date": "2024-08-24", "HomeTeam": "Arsenal", "AwayTeam": "Leeds",
+         "FTHG": 4, "FTAG": 0, "FTR": "H", "HS": 20, "AS": 5, "HST": 9, "AST": 1, "HxG": 3.0, "AxG": 0.4,
+         "HC": 10, "AC": 1, "HF": 8, "AF": 12, "HY": 0, "AY": 2},
+        # Match 2: Arsenal home vs Chelsea -> should use ONLY Match 1 for HomeSplitRollingXG (3.0),
+        # weighted recent Match 1 > Match 0 for HomeEWMAXG, and Match 0 for H2H (Arsenal lost 0-2 -> 0 pts, -2 GD)
+        {"Season": "2024-2025", "Date": "2024-08-31", "HomeTeam": "Arsenal", "AwayTeam": "Chelsea",
+         "FTHG": 1, "FTAG": 1, "FTR": "D", "HS": 10, "AS": 10, "HST": 4, "AST": 4, "HxG": 1.2, "AxG": 1.2,
+         "HC": 6, "AC": 4, "HF": 11, "AF": 9, "HY": 2, "AY": 1},
+    ])
+    out = calculate_h2h_features(calculate_rolling_features(rows))
+
+    # HomeSplitRollingXG at Match 2 reflects only Arsenal's prior HOME match (Match 1: 3.0), not overall avg (1.75)
+    assert out.loc[2, "HomeSplitRollingXG"] == pytest.approx(3.0)
+    assert out.loc[2, "HomeEWMAXG"] > out.loc[2, "HomeRollingXG"]
+    assert out.loc[2, "HomeFinishingDelta"] == pytest.approx(
+        out.loc[2, "HomeRollingGoalsScored"] - out.loc[2, "HomeRollingXG"]
+    )
+    assert out.loc[2, "HomeRollingCornersFor"] == pytest.approx((2.0 + 10.0) / 2.0)
+    assert out.loc[2, "HomeRollingFouls"] == pytest.approx((14.0 + 8.0) / 2.0)
+    assert out.loc[2, "HomeRollingYellowCards"] == pytest.approx((3.0 + 0.0) / 2.0)
+
+    # H2H at Match 2 sees only Match 0 (Chelsea 2-0 Arsenal -> Arsenal had 0 pts, -2 GD)
+    assert out.loc[0, "HomeH2HPoints"] == pytest.approx(1.35)
+    assert out.loc[0, "HomeH2HGoalDiff"] == pytest.approx(0.0)
+    assert out.loc[2, "HomeH2HPoints"] == pytest.approx(0.0)
+    assert out.loc[2, "HomeH2HGoalDiff"] == pytest.approx(-2.0)
+
+
+def test_positional_injury_attack_defense_split(tmp_path):
+    csv_path = tmp_path / "inj.csv"
+    pd.DataFrame([
+        {"Team": "Arsenal", "Player": "Striker", "Position": "Forward", "Importance": 0.15, "StartDate": "2026-10-01", "EndDate": "2026-12-31"},
+        {"Team": "Chelsea", "Player": "Keeper", "Position": "Goalkeeper", "Importance": 0.15, "StartDate": "2026-10-01", "EndDate": "2026-12-31"},
+    ]).to_csv(csv_path, index=False)
+
+    tracker = InjuryTracker(csv_path=str(csv_path))
+    h_ov, h_atk, h_def = tracker.get_positional_availability("Arsenal", "2026-11-15")
+    a_ov, a_atk, a_def = tracker.get_positional_availability("Chelsea", "2026-11-15")
+
+    assert h_ov == pytest.approx(0.85)
+    assert h_atk < 0.80
+    assert h_def == pytest.approx(1.0)
+    assert a_atk == pytest.approx(1.0)
+    assert a_def < 0.80
+
+    # Arsenal missing Forward lowers Arsenal attack (lambda), while Chelsea missing Keeper raises Arsenal lambda
+    lmbda_adj, mu_adj = tracker.adjust_expected_goals(
+        1.5, 1.2, h_ov, a_ov,
+        home_atk_avail=h_atk, home_def_avail=h_def,
+        away_atk_avail=a_atk, away_def_avail=a_def,
+    )
+    # Away missing Keeper increases mu? No: Arsenal defense is 1.0 and Chelsea attack is 1.0, so mu stays 1.2!
+    assert mu_adj == pytest.approx(1.2)
+    assert lmbda_adj == pytest.approx(1.5 * (h_atk / a_def))
+
+
+def test_dixon_coles_team_specific_hfa_and_ensemble_stacking():
+    # Synthetic league where FortressFC wins big at home (3-0) & struggles away, while balanced peers draw
+    rows = []
+    for dt in ["2024-08-17", "2024-08-24", "2024-08-31", "2024-09-14", "2024-09-21", "2024-09-28"]:
+        rows.extend([
+            {"Date": dt, "HomeTeam": "FortressFC", "AwayTeam": "PeerA", "FTHG": 3, "FTAG": 0},
+            {"Date": dt, "HomeTeam": "PeerA", "AwayTeam": "FortressFC", "FTHG": 2, "FTAG": 0},
+            {"Date": dt, "HomeTeam": "PeerB", "AwayTeam": "PeerA", "FTHG": 1, "FTAG": 1},
+            {"Date": dt, "HomeTeam": "PeerA", "AwayTeam": "PeerB", "FTHG": 1, "FTAG": 1},
+        ])
+    dc = DixonColesModel(time_decay_phi=0.0, xg_weight=0.0, hfa_reg_lambda=5.0)
+    dc.fit(pd.DataFrame(rows))
+    assert dc.team_hfa_offsets is not None
+    assert np.mean(dc.team_hfa_offsets) == pytest.approx(0.0, abs=1e-6)
+    f_idx = dc.team_indices["FortressFC"]
+    a_idx = dc.team_indices["PeerA"]
+    assert dc.team_hfa_offsets[f_idx] > dc.team_hfa_offsets[a_idx]
+
+    # Joint ensemble weight & temperature fitting prefers strong DC signal over noisy XGB
+    y_true = np.array([2, 0, 1, 2, 0, 1, 2, 0])
+    dc_good = np.array([
+        [0.10, 0.15, 0.75], [0.75, 0.15, 0.10], [0.20, 0.60, 0.20], [0.10, 0.20, 0.70],
+        [0.70, 0.20, 0.10], [0.20, 0.60, 0.20], [0.15, 0.15, 0.70], [0.75, 0.15, 0.10],
+    ])
+    xgb_flat = np.full((8, 3), 1.0 / 3.0)
+    w_dc, temp = fit_ensemble_and_temperature(dc_good, xgb_flat, y_true)
+    assert w_dc > 0.70
+    assert 0.5 <= temp <= 3.0
+
 
 
 

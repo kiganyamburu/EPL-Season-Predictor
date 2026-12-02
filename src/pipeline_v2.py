@@ -21,8 +21,9 @@ from src.v2.bayesian_form import initialize_form, update_form_state, adjust_goal
 from src.v2.explain import explain_match_prediction
 from src.models import (
     DixonColesModel, XGBoostPredictor, blend_predictions,
-    apply_temperature_scaling, fit_temperature_scaler
+    apply_temperature_scaling, fit_temperature_scaler, fit_ensemble_and_temperature
 )
+from src.simulation_state import SimulationFeatureState
 
 def compute_brier_score(true_labels, probs):
     """
@@ -50,6 +51,28 @@ def _build_xgb_features(df, config):
             'HomeRollingSOTFor', 'HomeRollingSOTAgainst', 'HomeRollingRedCards',
             'AwayRollingSOTFor', 'AwayRollingSOTAgainst', 'AwayRollingRedCards',
         ])
+    if 'HomeRollingCornersFor' in df.columns:
+        features.extend([
+            'HomeRollingCornersFor', 'HomeRollingCornersAgainst', 'HomeRollingFouls', 'HomeRollingYellowCards',
+            'AwayRollingCornersFor', 'AwayRollingCornersAgainst', 'AwayRollingFouls', 'AwayRollingYellowCards',
+        ])
+    if 'HomeEWMAXG' in df.columns:
+        features.extend([
+            'HomeEWMAXG', 'HomeEWMAXGA', 'HomeEWMAPoints',
+            'AwayEWMAXG', 'AwayEWMAXGA', 'AwayEWMAPoints',
+        ])
+    if 'HomeFinishingDelta' in df.columns:
+        features.extend([
+            'HomeFinishingDelta', 'HomeDefendingDelta',
+            'AwayFinishingDelta', 'AwayDefendingDelta',
+        ])
+    if 'HomeSplitRollingXG' in df.columns:
+        features.extend([
+            'HomeSplitRollingXG', 'HomeSplitRollingXGA', 'HomeSplitRollingPoints',
+            'AwaySplitRollingXG', 'AwaySplitRollingXGA', 'AwaySplitRollingPoints',
+        ])
+    if 'HomeH2HPoints' in df.columns:
+        features.extend(['HomeH2HPoints', 'HomeH2HGoalDiff'])
     if 'HomeTransferImpact' in df.columns:
         features.extend(['HomeTransferImpact', 'AwayTransferImpact', 'HomeNetSpend', 'AwayNetSpend'])
     if config.get('promoted_handling'):
@@ -57,8 +80,34 @@ def _build_xgb_features(df, config):
     if config.get('congestion'):
         features.extend(['HomeCongested', 'AwayCongested', 'HomeDaysSinceLast', 'AwayDaysSinceLast'])
     if config.get('injuries'):
-        features.extend(['HomeAvailability', 'AwayAvailability'])
+        features.extend([
+            'HomeAvailability', 'AwayAvailability',
+            'HomeAttackAvailability', 'HomeDefenseAvailability',
+            'AwayAttackAvailability', 'AwayDefenseAvailability',
+        ])
     return features
+
+
+def _attach_positional_injuries(df, injury_tracker, enabled=True):
+    """Attach overall, attack, and defense injury availability columns cleanly."""
+    df = df.copy()
+    if not enabled:
+        for col in (
+            'HomeAvailability', 'HomeAttackAvailability', 'HomeDefenseAvailability',
+            'AwayAvailability', 'AwayAttackAvailability', 'AwayDefenseAvailability',
+        ):
+            df[col] = 1.0
+        return df
+
+    h_pos = [injury_tracker.get_positional_availability(t, d) for t, d in zip(df['HomeTeam'], df['Date'])]
+    a_pos = [injury_tracker.get_positional_availability(t, d) for t, d in zip(df['AwayTeam'], df['Date'])]
+    df['HomeAvailability'] = [x[0] for x in h_pos]
+    df['HomeAttackAvailability'] = [x[1] for x in h_pos]
+    df['HomeDefenseAvailability'] = [x[2] for x in h_pos]
+    df['AwayAvailability'] = [x[0] for x in a_pos]
+    df['AwayAttackAvailability'] = [x[1] for x in a_pos]
+    df['AwayDefenseAvailability'] = [x[2] for x in a_pos]
+    return df
 
 
 def _load_transfer_lookup(transfers_path='data/raw/transfers.csv'):
@@ -74,7 +123,7 @@ def _load_transfer_lookup(transfers_path='data/raw/transfers.csv'):
     return impacts, net_spends
 
 
-def run_backtest_v2(df, config, config_name="Model", return_details=False, test_season='2024-2025'):
+def run_backtest_v2(df, config, config_name="Model", return_details=False, test_season='2024-2025', return_components=False):
     """
     Perform v2 walk-forward backtest on `test_season`, training strictly on earlier seasons.
     """
@@ -97,19 +146,14 @@ def run_backtest_v2(df, config, config_name="Model", return_details=False, test_
     dc_model.phi = phi
     dc_model.fit(train_df)
     
-    # 2. Add dynamic features if enabled (precomputed on the master DataFrame)
-    
-    # Initialize injury tracker
+    # Initialize injury tracker and attach overall + positional availability scores
     injury_tracker = InjuryTracker(csv_path=MOCK_INJURY_PATH)
-    
-    # Add availability scores
-    train_df['HomeAvailability'] = train_df.apply(lambda r: injury_tracker.get_availability(r['HomeTeam'], r['Date']) if config.get('injuries') else 1.0, axis=1)
-    train_df['AwayAvailability'] = train_df.apply(lambda r: injury_tracker.get_availability(r['AwayTeam'], r['Date']) if config.get('injuries') else 1.0, axis=1)
-    test_df['HomeAvailability'] = test_df.apply(lambda r: injury_tracker.get_availability(r['HomeTeam'], r['Date']) if config.get('injuries') else 1.0, axis=1)
-    test_df['AwayAvailability'] = test_df.apply(lambda r: injury_tracker.get_availability(r['AwayTeam'], r['Date']) if config.get('injuries') else 1.0, axis=1)
+    inj_enabled = bool(config.get('injuries'))
+    train_df = _attach_positional_injuries(train_df, injury_tracker, enabled=inj_enabled)
+    test_df = _attach_positional_injuries(test_df, injury_tracker, enabled=inj_enabled)
     
     # Define features based on config
-    xgb_features = _build_xgb_features(df, config)
+    xgb_features = _build_xgb_features(train_df, config)
         
     # Fit XGBoost Classifier
     xgb_predictor = XGBoostPredictor()
@@ -119,6 +163,8 @@ def run_backtest_v2(df, config, config_name="Model", return_details=False, test_
     # 3. Generate predictions for the test set
     true_labels = []
     model_probs = []
+    dc_probs_list = []
+    xgb_probs_list = []
     
     # Track dynamic Elo and form chronologically through the test season
     # Start of 2024/25 Elo is final Elo of 2023/24 regressed
@@ -173,32 +219,32 @@ def run_backtest_v2(df, config, config_name="Model", return_details=False, test_
         h_form = current_form[home] if config.get('bayesian_form') else 1.0
         a_form = current_form[away] if config.get('bayesian_form') else 1.0
         
-        # Squad availability
+        # Squad availability (overall + positional attack/defense)
         h_avail = row['HomeAvailability']
         a_avail = row['AwayAvailability']
+        h_atk_avail = row['HomeAttackAvailability']
+        h_def_avail = row['HomeDefenseAvailability']
+        a_atk_avail = row['AwayAttackAvailability']
+        a_def_avail = row['AwayDefenseAvailability']
         
         # Congestion
         h_congested = row['HomeCongested']
         a_congested = row['AwayCongested']
         
-        # 2. Dixon-Coles expected goals
-        # Predict baseline lambda and mu
-        h_idx_dc = dc_model.team_indices.get(home)
-        a_idx_dc = dc_model.team_indices.get(away)
-        
-        if h_idx_dc is not None and a_idx_dc is not None:
-            lmbda = dc_model.attack_params[h_idx_dc] * dc_model.defense_params[a_idx_dc] * dc_model.home_advantage
-            mu = dc_model.attack_params[a_idx_dc] * dc_model.defense_params[h_idx_dc]
-        else:
-            lmbda, mu = 1.35, 1.15
+        # 2. Dixon-Coles expected goals (with team-specific HFA)
+        lmbda, mu = dc_model.get_match_rates(home, away)
             
         if config.get('dynamic_elo'):
             lmbda *= 10.0 ** ((h_elo - baseline_elos[home]) / 400.0)
             mu *= 10.0 ** ((a_elo - baseline_elos[away]) / 400.0)
             
-        # Adjust with injuries
+        # Adjust with positional injuries
         if config.get('injuries'):
-            lmbda, mu = injury_tracker.adjust_expected_goals(lmbda, mu, h_avail, a_avail)
+            lmbda, mu = injury_tracker.adjust_expected_goals(
+                lmbda, mu, h_avail, a_avail,
+                home_atk_avail=h_atk_avail, home_def_avail=h_def_avail,
+                away_atk_avail=a_atk_avail, away_def_avail=a_def_avail,
+            )
             
         # Adjust with form
         if config.get('bayesian_form'):
@@ -242,54 +288,32 @@ def run_backtest_v2(df, config, config_name="Model", return_details=False, test_
         dc_a = np.sum(np.triu(score_matrix, 1))
         dc_pred_dict = {'HomeWin': dc_h, 'Draw': dc_d, 'AwayWin': dc_a}
         
-        # 3. XGBoost prediction
-        # Update row features dynamically based on current Elo
-        feat_dict = {
-            'EloDiff': h_elo - a_elo,
-            'HomeRollingGoalsScored': row['HomeRollingGoalsScored'],
-            'HomeRollingGoalsConceded': row['HomeRollingGoalsConceded'],
-            'HomeRollingPoints': row['HomeRollingPoints'],
-            'AwayRollingGoalsScored': row['AwayRollingGoalsScored'],
-            'AwayRollingGoalsConceded': row['AwayRollingGoalsConceded'],
-            'AwayRollingPoints': row['AwayRollingPoints'],
-            'HomeSquadValPercentile': row['HomeSquadValPercentile'],
-            'AwaySquadValPercentile': row['AwaySquadValPercentile'],
-            'HomeNewManager': row['HomeNewManager'],
-            'AwayNewManager': row['AwayNewManager']
-        }
-        if 'HomeRollingXG' in df.columns:
-            feat_dict['HomeRollingXG'] = row['HomeRollingXG']
-            feat_dict['HomeRollingXGA'] = row['HomeRollingXGA']
-            feat_dict['AwayRollingXG'] = row['AwayRollingXG']
-            feat_dict['AwayRollingXGA'] = row['AwayRollingXGA']
-        if 'HomeRollingSOTFor' in df.columns:
-            feat_dict['HomeRollingSOTFor'] = row['HomeRollingSOTFor']
-            feat_dict['HomeRollingSOTAgainst'] = row['HomeRollingSOTAgainst']
-            feat_dict['HomeRollingRedCards'] = row['HomeRollingRedCards']
-            feat_dict['AwayRollingSOTFor'] = row['AwayRollingSOTFor']
-            feat_dict['AwayRollingSOTAgainst'] = row['AwayRollingSOTAgainst']
-            feat_dict['AwayRollingRedCards'] = row['AwayRollingRedCards']
-        if 'HomeTransferImpact' in df.columns:
-            feat_dict['HomeTransferImpact'] = row['HomeTransferImpact']
-            feat_dict['AwayTransferImpact'] = row['AwayTransferImpact']
-            feat_dict['HomeNetSpend'] = row['HomeNetSpend']
-            feat_dict['AwayNetSpend'] = row['AwayNetSpend']
+        # 3. XGBoost prediction (inherit all precomputed zero-leakage row features + update dynamic state)
+        feat_dict = {col: row[col] for col in xgb_predictor.features if col in row}
+        feat_dict['EloDiff'] = h_elo - a_elo
         if config.get('promoted_handling'):
             feat_dict['HomePromoted'] = 1 if home in promoted_teams else 0
             feat_dict['AwayPromoted'] = 1 if away in promoted_teams else 0
         if config.get('congestion'):
             feat_dict['HomeCongested'] = h_congested
             feat_dict['AwayCongested'] = a_congested
-            feat_dict['HomeDaysSinceLast'] = h_rest = calculate_rest_days(home, date, test_df.iloc[:len(model_probs)])
-            feat_dict['AwayDaysSinceLast'] = a_rest = calculate_rest_days(away, date, test_df.iloc[:len(model_probs)])
+            feat_dict['HomeDaysSinceLast'] = calculate_rest_days(home, date, test_df.iloc[:len(model_probs)])
+            feat_dict['AwayDaysSinceLast'] = calculate_rest_days(away, date, test_df.iloc[:len(model_probs)])
         if config.get('injuries'):
             feat_dict['HomeAvailability'] = h_avail
             feat_dict['AwayAvailability'] = a_avail
+            feat_dict['HomeAttackAvailability'] = h_atk_avail
+            feat_dict['HomeDefenseAvailability'] = h_def_avail
+            feat_dict['AwayAttackAvailability'] = a_atk_avail
+            feat_dict['AwayDefenseAvailability'] = a_def_avail
             
         x_eval = pd.DataFrame([feat_dict])
         xgb_prob_arr = xgb_predictor.model.predict_proba(x_eval[xgb_predictor.features])[0]
         xgb_pred_dict = {'HomeWin': xgb_prob_arr[2], 'Draw': xgb_prob_arr[1], 'AwayWin': xgb_prob_arr[0]}
         
+        dc_probs_list.append([dc_a, dc_d, dc_h])
+        xgb_probs_list.append([xgb_prob_arr[0], xgb_prob_arr[1], xgb_prob_arr[2]])
+
         # 4. Blend and calibrate
         dc_w = config.get('dc_weight', 0.5)
         blended = blend_predictions(dc_pred_dict, xgb_pred_dict, dc_weight=dc_w)
@@ -319,6 +343,8 @@ def run_backtest_v2(df, config, config_name="Model", return_details=False, test_
     acc = accuracy_score(true_labels, np.argmax(model_probs, axis=1))
     brier = compute_brier_score(true_labels, model_probs)
     
+    if return_components:
+        return loss, brier, acc, model_probs, true_labels, np.array(dc_probs_list), np.array(xgb_probs_list)
     if return_details:
         return loss, brier, acc, model_probs, true_labels
     return loss, brier, acc
@@ -339,10 +365,11 @@ def _infer_target_season(fixtures_df, df_historical=None):
 
 def fit_dynamic_temperature(df, config, target_season='2026-2027', min_val_matches=190):
     """
-    Dynamically fit scalar temperature T out-of-sample on the most recent completed
-    validation season strictly prior to target_season.
+    Dynamically fit ensemble DC weight and scalar temperature T out-of-sample on
+    the most recent completed validation season strictly prior to target_season.
     """
     fallback_temp = float(config.get('calibration_temp', CALIBRATION_TEMP))
+    fallback_dc = float(config.get('dc_weight', DC_WEIGHT))
     seasons_sorted = sorted(s for s in df['Season'].dropna().unique() if str(s) < str(target_season))
 
     val_season = None
@@ -354,10 +381,11 @@ def fit_dynamic_temperature(df, config, target_season='2026-2027', min_val_match
     if val_season is None:
         print(
             f"Dynamic calibration skipped (no prior validation season >= {min_val_matches} "
-            f"matches before {target_season}); using fallback T={fallback_temp:.3f}."
+            f"matches before {target_season}); using fallback dc_w={fallback_dc:.3f}, T={fallback_temp:.3f}."
         )
         return {
             'calibration_temp': round(fallback_temp, 4),
+            'dc_weight': round(fallback_dc, 4),
             'validation_season': None,
             'pre_cal_logloss': None,
             'post_cal_logloss': None,
@@ -377,27 +405,40 @@ def fit_dynamic_temperature(df, config, target_season='2026-2027', min_val_match
         config_name=f"Temperature Calibration Validation ({val_season})",
         return_details=True,
         test_season=val_season,
+        return_components=True,
     )
     if bt_res is None:
         return {
             'calibration_temp': round(fallback_temp, 4),
+            'dc_weight': round(fallback_dc, 4),
             'validation_season': str(val_season),
             'pre_cal_logloss': None,
             'post_cal_logloss': None,
             'n_matches': 0,
         }
 
-    pre_loss, _, _, val_probs, val_labels = bt_res
-    fitted_temp = fit_temperature_scaler(val_probs, val_labels)
-    cal_probs = apply_temperature_scaling(val_probs, fitted_temp)
+    pre_loss, _, _, val_probs, val_labels, dc_probs, xgb_probs = bt_res
+    if config.get('dynamic_ensemble', True):
+        fitted_dc, fitted_temp = fit_ensemble_and_temperature(
+            dc_probs, xgb_probs, val_labels, default_dc_weight=fallback_dc
+        )
+        blended = fitted_dc * dc_probs + (1.0 - fitted_dc) * xgb_probs
+        blended /= np.sum(blended, axis=1, keepdims=True)
+        cal_probs = apply_temperature_scaling(blended, fitted_temp)
+    else:
+        fitted_dc = fallback_dc
+        fitted_temp = fit_temperature_scaler(val_probs, val_labels)
+        cal_probs = apply_temperature_scaling(val_probs, fitted_temp)
+
     post_loss = float(log_loss(val_labels, cal_probs, labels=[0, 1, 2]))
 
     print(
-        f"Dynamic Temperature Calibration ({val_season}, n={len(val_labels)}): "
-        f"T={fitted_temp:.4f} | Log-Loss {pre_loss:.4f} -> {post_loss:.4f}"
+        f"Dynamic Stacking & Calibration ({val_season}, n={len(val_labels)}): "
+        f"dc_weight={fitted_dc:.4f}, T={fitted_temp:.4f} | Log-Loss {pre_loss:.4f} -> {post_loss:.4f}"
     )
     return {
         'calibration_temp': round(float(fitted_temp), 4),
+        'dc_weight': round(float(fitted_dc), 4),
         'validation_season': str(val_season),
         'pre_cal_logloss': round(float(pre_loss), 4),
         'post_cal_logloss': round(float(post_loss), 4),
@@ -419,9 +460,7 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
     # Clean matches feature set
     df_historical = add_congestion_features(df_historical)
     injury_tracker = InjuryTracker(csv_path=MOCK_INJURY_PATH)
-    
-    df_historical['HomeAvailability'] = df_historical.apply(lambda r: injury_tracker.get_availability(r['HomeTeam'], r['Date']) if config.get('injuries') else 1.0, axis=1)
-    df_historical['AwayAvailability'] = df_historical.apply(lambda r: injury_tracker.get_availability(r['AwayTeam'], r['Date']) if config.get('injuries') else 1.0, axis=1)
+    df_historical = _attach_positional_injuries(df_historical, injury_tracker, enabled=bool(config.get('injuries')))
     
     # Define features based on config
     xgb_features = _build_xgb_features(df_historical, config)
@@ -497,69 +536,10 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
         elo_sims[:, t_idx] = baseline_elos[team]
         form_sims[:, t_idx] = initial_form.get(team, 1.0)
 
-    # Dynamic 10-match circular rolling feature buffers seeded from df_historical
-    ROLL_WIN = 10
-    roll_gf = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_ga = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_xg = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_xga = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_sot_for = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_sot_against = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_red = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_pts = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_len = np.zeros(num_teams, dtype=int)
-    roll_pos = np.zeros(num_teams, dtype=int)
+    # Dynamic rolling, EWMA, venue-split, and H2H feature buffers seeded from df_historical
+    sim_state = SimulationFeatureState(active_teams, num_sims)
+    sim_state.seed_from_history(df_historical)
     team_games_played = np.zeros(num_teams, dtype=int)
-
-    df_sorted = df_historical.sort_values('Date')
-    for t_idx, team in enumerate(active_teams):
-        tm = df_sorted[(df_sorted['HomeTeam'] == team) | (df_sorted['AwayTeam'] == team)].tail(ROLL_WIN)
-        k = len(tm)
-        if k > 0:
-            gfs, gas, xgs, xgas, sots_for, sots_against, reds, ptss = [], [], [], [], [], [], [], []
-            for _, mr in tm.iterrows():
-                has_xg = 'HxG' in mr and 'AxG' in mr and pd.notna(mr['HxG']) and pd.notna(mr['AxG'])
-                if has_xg:
-                    h_xg_m, a_xg_m = float(mr['HxG']), float(mr['AxG'])
-                elif 'HST' in mr and 'HS' in mr and pd.notna(mr['HST']) and pd.notna(mr['HS']):
-                    h_xg_m = 0.25 * float(mr['HST']) + 0.04 * max(0.0, float(mr['HS']) - float(mr['HST']))
-                    a_xg_m = 0.25 * float(mr['AST']) + 0.04 * max(0.0, float(mr['AS']) - float(mr['AST']))
-                else:
-                    h_xg_m, a_xg_m = float(mr['FTHG']), float(mr['FTAG'])
-
-                h_sot_m = float(mr['HST']) if ('HST' in mr and pd.notna(mr['HST'])) else 4.4
-                a_sot_m = float(mr['AST']) if ('AST' in mr and pd.notna(mr['AST'])) else 4.4
-                h_red_m = float(mr['HR']) if ('HR' in mr and pd.notna(mr['HR'])) else 0.0
-                a_red_m = float(mr['AR']) if ('AR' in mr and pd.notna(mr['AR'])) else 0.0
-
-                if mr['HomeTeam'] == team:
-                    hg_m, ag_m = float(mr['FTHG']), float(mr['FTAG'])
-                    xg_m, xga_m = h_xg_m, a_xg_m
-                    sf_m, sa_m, rd_m = h_sot_m, a_sot_m, h_red_m
-                    p_m = 3.0 if mr['FTR'] == 'H' else (1.0 if mr['FTR'] == 'D' else 0.0)
-                else:
-                    hg_m, ag_m = float(mr['FTAG']), float(mr['FTHG'])
-                    xg_m, xga_m = a_xg_m, h_xg_m
-                    sf_m, sa_m, rd_m = a_sot_m, h_sot_m, a_red_m
-                    p_m = 3.0 if mr['FTR'] == 'A' else (1.0 if mr['FTR'] == 'D' else 0.0)
-                gfs.append(hg_m)
-                gas.append(ag_m)
-                xgs.append(xg_m)
-                xgas.append(xga_m)
-                sots_for.append(sf_m)
-                sots_against.append(sa_m)
-                reds.append(rd_m)
-                ptss.append(p_m)
-            roll_gf[:, t_idx, :k] = np.array(gfs, dtype=np.float32)
-            roll_ga[:, t_idx, :k] = np.array(gas, dtype=np.float32)
-            roll_xg[:, t_idx, :k] = np.array(xgs, dtype=np.float32)
-            roll_xga[:, t_idx, :k] = np.array(xgas, dtype=np.float32)
-            roll_sot_for[:, t_idx, :k] = np.array(sots_for, dtype=np.float32)
-            roll_sot_against[:, t_idx, :k] = np.array(sots_against, dtype=np.float32)
-            roll_red[:, t_idx, :k] = np.array(reds, dtype=np.float32)
-            roll_pts[:, t_idx, :k] = np.array(ptss, dtype=np.float32)
-            roll_len[t_idx] = k
-            roll_pos[t_idx] = k % ROLL_WIN
 
     # Standings points, goals, etc.
     points_sims = np.zeros((num_sims, num_teams), dtype=int)
@@ -595,26 +575,28 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
         h_idx = team_to_idx[home]
         a_idx = team_to_idx[away]
 
-        # 1. Injuries & Rest
-        h_avail = injury_tracker.get_availability(home, date, custom_injured_players) if config.get('injuries') else 1.0
-        a_avail = injury_tracker.get_availability(away, date, custom_injured_players) if config.get('injuries') else 1.0
+        # 1. Positional Injuries & Rest
+        if config.get('injuries'):
+            h_avail, h_atk_avail, h_def_avail = injury_tracker.get_positional_availability(home, date, custom_injured_players)
+            a_avail, a_atk_avail, a_def_avail = injury_tracker.get_positional_availability(away, date, custom_injured_players)
+        else:
+            h_avail = h_atk_avail = h_def_avail = 1.0
+            a_avail = a_atk_avail = a_def_avail = 1.0
 
         h_rest = calculate_rest_days(home, date, fixtures_df.iloc[:idx])
         a_rest = calculate_rest_days(away, date, fixtures_df.iloc[:idx])
         h_congested = 1 if h_rest <= 3 else 0
         a_congested = 1 if a_rest <= 3 else 0
 
-        # 2. Get baseline expected goals from Dixon-Coles
-        h_idx_dc = dc_model.team_indices.get(home)
-        a_idx_dc = dc_model.team_indices.get(away)
-        if h_idx_dc is not None and a_idx_dc is not None:
-            lmbda_base = dc_model.attack_params[h_idx_dc] * dc_model.defense_params[a_idx_dc] * dc_model.home_advantage
-            mu_base = dc_model.attack_params[a_idx_dc] * dc_model.defense_params[h_idx_dc]
-        else:
-            lmbda_base, mu_base = 1.35, 1.15
+        # 2. Get baseline expected goals from Dixon-Coles (incorporating team-specific HFA)
+        lmbda_base, mu_base = dc_model.get_match_rates(home, away)
 
         if config.get('injuries'):
-            lmbda_base, mu_base = injury_tracker.adjust_expected_goals(lmbda_base, mu_base, h_avail, a_avail)
+            lmbda_base, mu_base = injury_tracker.adjust_expected_goals(
+                lmbda_base, mu_base, h_avail, a_avail,
+                home_atk_avail=h_atk_avail, home_def_avail=h_def_avail,
+                away_atk_avail=a_atk_avail, away_def_avail=a_def_avail,
+            )
 
         if config.get('congestion'):
             if h_congested:
@@ -679,24 +661,9 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                 if already_in_hist:
                     rec_h_elo = float(hist_row['HomeElo'])
                     rec_a_elo = float(hist_row['AwayElo'])
-                    feat_1 = {
+                    feat_1 = {c: float(hist_row[c]) for c in feature_names if c in hist_row and pd.notna(hist_row[c])}
+                    feat_1.update({
                         'EloDiff': rec_h_elo - rec_a_elo,
-                        'HomeRollingGoalsScored': float(hist_row['HomeRollingGoalsScored']),
-                        'HomeRollingGoalsConceded': float(hist_row['HomeRollingGoalsConceded']),
-                        'HomeRollingPoints': float(hist_row['HomeRollingPoints']),
-                        'HomeRollingXG': float(hist_row.get('HomeRollingXG', hist_row['HomeRollingGoalsScored'])),
-                        'HomeRollingXGA': float(hist_row.get('HomeRollingXGA', hist_row['HomeRollingGoalsConceded'])),
-                        'HomeRollingSOTFor': float(hist_row.get('HomeRollingSOTFor', 4.4)),
-                        'HomeRollingSOTAgainst': float(hist_row.get('HomeRollingSOTAgainst', 4.4)),
-                        'HomeRollingRedCards': float(hist_row.get('HomeRollingRedCards', 0.06)),
-                        'AwayRollingGoalsScored': float(hist_row['AwayRollingGoalsScored']),
-                        'AwayRollingGoalsConceded': float(hist_row['AwayRollingGoalsConceded']),
-                        'AwayRollingPoints': float(hist_row['AwayRollingPoints']),
-                        'AwayRollingXG': float(hist_row.get('AwayRollingXG', hist_row['AwayRollingGoalsScored'])),
-                        'AwayRollingXGA': float(hist_row.get('AwayRollingXGA', hist_row['AwayRollingGoalsConceded'])),
-                        'AwayRollingSOTFor': float(hist_row.get('AwayRollingSOTFor', 4.4)),
-                        'AwayRollingSOTAgainst': float(hist_row.get('AwayRollingSOTAgainst', 4.4)),
-                        'AwayRollingRedCards': float(hist_row.get('AwayRollingRedCards', 0.06)),
                         'HomeSquadValPercentile': h_val_pct,
                         'AwaySquadValPercentile': a_val_pct,
                         'HomeTransferImpact': float(hist_row.get('HomeTransferImpact', h_t_imp)),
@@ -713,28 +680,18 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                         'AwayDaysSinceLast': a_rest,
                         'HomeAvailability': h_avail,
                         'AwayAvailability': a_avail,
-                    }
+                        'HomeAttackAvailability': h_atk_avail,
+                        'HomeDefenseAvailability': h_def_avail,
+                        'AwayAttackAvailability': a_atk_avail,
+                        'AwayDefenseAvailability': a_def_avail,
+                    })
                 else:
                     rec_h_elo = float(elo_sims[:, h_idx].mean())
                     rec_a_elo = float(elo_sims[:, a_idx].mean())
-                    feat_1 = {
+                    dyn_feats = sim_state.get_match_features(h_idx, a_idx)
+                    feat_1 = {c: float(dyn_feats[c].mean()) for c in dyn_feats}
+                    feat_1.update({
                         'EloDiff': rec_h_elo - rec_a_elo,
-                        'HomeRollingGoalsScored': lmbda_base,
-                        'HomeRollingGoalsConceded': mu_base,
-                        'HomeRollingPoints': 1.3,
-                        'HomeRollingXG': lmbda_base,
-                        'HomeRollingXGA': mu_base,
-                        'HomeRollingSOTFor': 4.4,
-                        'HomeRollingSOTAgainst': 4.4,
-                        'HomeRollingRedCards': 0.06,
-                        'AwayRollingGoalsScored': mu_base,
-                        'AwayRollingGoalsConceded': lmbda_base,
-                        'AwayRollingPoints': 1.1,
-                        'AwayRollingXG': mu_base,
-                        'AwayRollingXGA': lmbda_base,
-                        'AwayRollingSOTFor': 4.4,
-                        'AwayRollingSOTAgainst': 4.4,
-                        'AwayRollingRedCards': 0.06,
                         'HomeSquadValPercentile': h_val_pct,
                         'AwaySquadValPercentile': a_val_pct,
                         'HomeTransferImpact': h_t_imp,
@@ -751,7 +708,11 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                         'AwayDaysSinceLast': a_rest,
                         'HomeAvailability': h_avail,
                         'AwayAvailability': a_avail,
-                    }
+                        'HomeAttackAvailability': h_atk_avail,
+                        'HomeDefenseAvailability': h_def_avail,
+                        'AwayAttackAvailability': a_atk_avail,
+                        'AwayDefenseAvailability': a_def_avail,
+                    })
 
                 x_1 = np.array([[feat_1[c] for c in feature_names]], dtype=np.float32)
                 xp_1 = xgb_predictor.model.predict_proba(x_1)[0]
@@ -781,6 +742,13 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                     'MostLikelyScore': f"{actual_hg}-{actual_ag}",
                     'Explanation': f"**Final Result: {actual_hg} - {actual_ag}** (Completed in Gameweek {matchday}). " + explain_str
                 })
+            if not already_in_hist:
+                sim_state.advance_after_match(
+                    h_idx, a_idx, hg, ag,
+                    np.full(num_sims, lmbda_base, dtype=np.float32),
+                    np.full(num_sims, mu_base, dtype=np.float32),
+                    h_pts, a_pts,
+                )
             team_games_played[h_idx] += 1
             team_games_played[a_idx] += 1
             continue
@@ -791,43 +759,9 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
         h_forms = form_sims[:, h_idx]
         a_forms = form_sims[:, a_idx]
 
-        nh = int(roll_len[h_idx])
-        na = int(roll_len[a_idx])
-        h_r_gf = roll_gf[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        h_r_ga = roll_ga[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        h_r_xg = roll_xg[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        h_r_xga = roll_xga[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        h_r_sf = roll_sot_for[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 4.4, dtype=np.float32)
-        h_r_sa = roll_sot_against[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 4.4, dtype=np.float32)
-        h_r_rd = roll_red[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 0.06, dtype=np.float32)
-        h_r_pts = roll_pts[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.1, dtype=np.float32)
-        a_r_gf = roll_gf[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        a_r_ga = roll_ga[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        a_r_xg = roll_xg[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        a_r_xga = roll_xga[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        a_r_sf = roll_sot_for[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 4.4, dtype=np.float32)
-        a_r_sa = roll_sot_against[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 4.4, dtype=np.float32)
-        a_r_rd = roll_red[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 0.06, dtype=np.float32)
-        a_r_pts = roll_pts[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.1, dtype=np.float32)
-
-        col_map = {
+        col_map = sim_state.get_match_features(h_idx, a_idx)
+        col_map.update({
             'EloDiff': (h_elos - a_elos).astype(np.float32),
-            'HomeRollingGoalsScored': h_r_gf,
-            'HomeRollingGoalsConceded': h_r_ga,
-            'HomeRollingPoints': h_r_pts,
-            'HomeRollingXG': h_r_xg,
-            'HomeRollingXGA': h_r_xga,
-            'HomeRollingSOTFor': h_r_sf,
-            'HomeRollingSOTAgainst': h_r_sa,
-            'HomeRollingRedCards': h_r_rd,
-            'AwayRollingGoalsScored': a_r_gf,
-            'AwayRollingGoalsConceded': a_r_ga,
-            'AwayRollingPoints': a_r_pts,
-            'AwayRollingXG': a_r_xg,
-            'AwayRollingXGA': a_r_xga,
-            'AwayRollingSOTFor': a_r_sf,
-            'AwayRollingSOTAgainst': a_r_sa,
-            'AwayRollingRedCards': a_r_rd,
             'HomeSquadValPercentile': np.full(num_sims, h_val_pct, dtype=np.float32),
             'AwaySquadValPercentile': np.full(num_sims, a_val_pct, dtype=np.float32),
             'HomeTransferImpact': np.full(num_sims, h_t_imp, dtype=np.float32),
@@ -844,7 +778,11 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
             'AwayDaysSinceLast': np.full(num_sims, a_rest, dtype=np.float32),
             'HomeAvailability': np.full(num_sims, h_avail, dtype=np.float32),
             'AwayAvailability': np.full(num_sims, a_avail, dtype=np.float32),
-        }
+            'HomeAttackAvailability': np.full(num_sims, h_atk_avail, dtype=np.float32),
+            'HomeDefenseAvailability': np.full(num_sims, h_def_avail, dtype=np.float32),
+            'AwayAttackAvailability': np.full(num_sims, a_atk_avail, dtype=np.float32),
+            'AwayDefenseAvailability': np.full(num_sims, a_def_avail, dtype=np.float32),
+        })
         X_sim = np.column_stack([col_map[c] for c in feature_names])
         xgb_probs = xgb_predictor.model.predict_proba(X_sim)
         xgb_a = xgb_probs[:, 0]
@@ -932,35 +870,8 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
         gd_sims[:, h_idx] += hg - ag
         gd_sims[:, a_idx] += ag - hg
 
-        # Update dynamic rolling circular buffers for both teams
-        sim_h_sot = np.clip(1.4 + 1.4 * lmbdas + 0.6 * hg, 1.0, 12.0).astype(np.float32)
-        sim_a_sot = np.clip(1.4 + 1.4 * mus + 0.6 * ag, 1.0, 12.0).astype(np.float32)
-        sim_h_red = (np.random.rand(num_sims) < 0.06).astype(np.float32)
-        sim_a_red = (np.random.rand(num_sims) < 0.06).astype(np.float32)
-
-        hp_pos = int(roll_pos[h_idx])
-        ap_pos = int(roll_pos[a_idx])
-        roll_gf[:, h_idx, hp_pos] = hg.astype(np.float32)
-        roll_ga[:, h_idx, hp_pos] = ag.astype(np.float32)
-        roll_xg[:, h_idx, hp_pos] = lmbdas.astype(np.float32)
-        roll_xga[:, h_idx, hp_pos] = mus.astype(np.float32)
-        roll_sot_for[:, h_idx, hp_pos] = sim_h_sot
-        roll_sot_against[:, h_idx, hp_pos] = sim_a_sot
-        roll_red[:, h_idx, hp_pos] = sim_h_red
-        roll_pts[:, h_idx, hp_pos] = h_pts.astype(np.float32)
-        roll_pos[h_idx] = (hp_pos + 1) % ROLL_WIN
-        roll_len[h_idx] = min(ROLL_WIN, int(roll_len[h_idx]) + 1)
-
-        roll_gf[:, a_idx, ap_pos] = ag.astype(np.float32)
-        roll_ga[:, a_idx, ap_pos] = hg.astype(np.float32)
-        roll_xg[:, a_idx, ap_pos] = mus.astype(np.float32)
-        roll_xga[:, a_idx, ap_pos] = lmbdas.astype(np.float32)
-        roll_sot_for[:, a_idx, ap_pos] = sim_a_sot
-        roll_sot_against[:, a_idx, ap_pos] = sim_h_sot
-        roll_red[:, a_idx, ap_pos] = sim_a_red
-        roll_pts[:, a_idx, ap_pos] = a_pts.astype(np.float32)
-        roll_pos[a_idx] = (ap_pos + 1) % ROLL_WIN
-        roll_len[a_idx] = min(ROLL_WIN, int(roll_len[a_idx]) + 1)
+        # Update dynamic rolling, EWMA, venue-split, and H2H buffers for both teams
+        sim_state.advance_after_match(h_idx, a_idx, hg, ag, lmbdas, mus, h_pts, a_pts)
         team_games_played[h_idx] += 1
         team_games_played[a_idx] += 1
 
@@ -1108,11 +1019,13 @@ def run_feature_sweeps():
     ensemble_cfg = {
         'decay_phi': DECAY_PHI, 'dc_weight': DC_WEIGHT, 'dc_xg_weight': DC_XG_WEIGHT,
         'calibration_temp': CALIBRATION_TEMP,
+        'dynamic_ensemble': True,
         'dynamic_elo': True, 'promoted_handling': True,
         'injuries': True, 'congestion': True, 'bayesian_form': True, 'form_boost': 0.01
     }
     sweep_cal = fit_dynamic_temperature(df, ensemble_cfg, target_season='2024-2025')
     ensemble_cfg['calibration_temp'] = sweep_cal['calibration_temp']
+    ensemble_cfg['dc_weight'] = sweep_cal['dc_weight']
 
     # Configurations to evaluate
     configs = {
@@ -1269,12 +1182,14 @@ def run_v2_pipeline(run_sweeps=True):
     if run_sweeps:
         run_feature_sweeps()
     
-    # Dynamically fit temperature scaling out-of-sample on the prior completed validation season
+    # Dynamically fit ensemble DC weight and temperature scaling out-of-sample on prior validation season
     v2_config = get_v2_config(use_saved_calibration=False)
     target_season = _infer_target_season(fixtures_df, df)
     if v2_config.get('dynamic_calibration', True):
         cal_info = fit_dynamic_temperature(df, v2_config, target_season=target_season)
         v2_config['calibration_temp'] = cal_info['calibration_temp']
+        if v2_config.get('dynamic_ensemble', True) and 'dc_weight' in cal_info:
+            v2_config['dc_weight'] = cal_info['dc_weight']
         os.makedirs(os.path.dirname(CALIBRATION_PARAMS_PATH), exist_ok=True)
         with open(CALIBRATION_PARAMS_PATH, 'w', encoding='utf-8') as f:
             json.dump({**cal_info, 'target_season': target_season}, f, indent=2)

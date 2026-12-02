@@ -129,10 +129,20 @@ def _safe_match_stat(row, col, default):
     return float(default)
 
 
-def calculate_rolling_features(df, rolling_window=10):
+def _ewma_weighted_mean(values, decay):
+    """Compute exponentially decayed weighted average giving newest entry weight 1.0."""
+    n = len(values)
+    if n == 0:
+        return 0.0
+    weights = np.power(float(decay), np.arange(n - 1, -1, -1, dtype=float))
+    return float(np.dot(values, weights) / np.sum(weights))
+
+
+def calculate_rolling_features(df, rolling_window=10, split_window=6, ewma_decay=0.82):
     """
     Calculate pre-match rolling points, goals, expected goals (xG/xGA),
-    shots on target (HST/AST), and red-card discipline (HR/AR).
+    shots on target (HST/AST), discipline (HR/AR, HY/AY, HF/AF), corners (HC/AC),
+    exponentially weighted recent form, finishing deltas, and venue-specific split form.
     """
     # Sort chronologically to ensure rolling calculation is correct
     df = df.sort_values('Date').reset_index(drop=True)
@@ -152,8 +162,13 @@ def calculate_rolling_features(df, rolling_window=10):
                 team_history[team] = []
                 
         # Calculate features BEFORE the match
-        h_stats = get_rolling_stats(team_history[home], rolling_window)
-        a_stats = get_rolling_stats(team_history[away], rolling_window)
+        h_stats = get_rolling_stats(team_history[home], rolling_window, ewma_decay=ewma_decay)
+        a_stats = get_rolling_stats(team_history[away], rolling_window, ewma_decay=ewma_decay)
+
+        h_split_hist = [m for m in team_history[home] if m['is_home']]
+        a_split_hist = [m for m in team_history[away] if not m['is_home']]
+        h_split = get_rolling_stats(h_split_hist, split_window, ewma_decay=ewma_decay) if h_split_hist else h_stats
+        a_split = get_rolling_stats(a_split_hist, split_window, ewma_decay=ewma_decay) if a_split_hist else a_stats
         
         rolling_stats.append({
             'HomeRollingGoalsScored': h_stats['goals_scored'],
@@ -164,6 +179,18 @@ def calculate_rolling_features(df, rolling_window=10):
             'HomeRollingSOTFor': h_stats['sot_for'],
             'HomeRollingSOTAgainst': h_stats['sot_against'],
             'HomeRollingRedCards': h_stats['red_cards'],
+            'HomeRollingCornersFor': h_stats['corners_for'],
+            'HomeRollingCornersAgainst': h_stats['corners_against'],
+            'HomeRollingFouls': h_stats['fouls'],
+            'HomeRollingYellowCards': h_stats['yellow_cards'],
+            'HomeEWMAXG': h_stats['ewma_xg'],
+            'HomeEWMAXGA': h_stats['ewma_xga'],
+            'HomeEWMAPoints': h_stats['ewma_points'],
+            'HomeFinishingDelta': h_stats['goals_scored'] - h_stats['xg'],
+            'HomeDefendingDelta': h_stats['goals_conceded'] - h_stats['xga'],
+            'HomeSplitRollingXG': h_split['xg'],
+            'HomeSplitRollingXGA': h_split['xga'],
+            'HomeSplitRollingPoints': h_split['points'],
             'AwayRollingGoalsScored': a_stats['goals_scored'],
             'AwayRollingGoalsConceded': a_stats['goals_conceded'],
             'AwayRollingPoints': a_stats['points'],
@@ -172,6 +199,18 @@ def calculate_rolling_features(df, rolling_window=10):
             'AwayRollingSOTFor': a_stats['sot_for'],
             'AwayRollingSOTAgainst': a_stats['sot_against'],
             'AwayRollingRedCards': a_stats['red_cards'],
+            'AwayRollingCornersFor': a_stats['corners_for'],
+            'AwayRollingCornersAgainst': a_stats['corners_against'],
+            'AwayRollingFouls': a_stats['fouls'],
+            'AwayRollingYellowCards': a_stats['yellow_cards'],
+            'AwayEWMAXG': a_stats['ewma_xg'],
+            'AwayEWMAXGA': a_stats['ewma_xga'],
+            'AwayEWMAPoints': a_stats['ewma_points'],
+            'AwayFinishingDelta': a_stats['goals_scored'] - a_stats['xg'],
+            'AwayDefendingDelta': a_stats['goals_conceded'] - a_stats['xga'],
+            'AwaySplitRollingXG': a_split['xg'],
+            'AwaySplitRollingXGA': a_split['xga'],
+            'AwaySplitRollingPoints': a_split['points'],
         })
         
         # Update match history AFTER the match
@@ -181,6 +220,12 @@ def calculate_rolling_features(df, rolling_window=10):
         a_sot = _safe_match_stat(row, 'AST', 4.4)
         h_red = _safe_match_stat(row, 'HR', 0.0)
         a_red = _safe_match_stat(row, 'AR', 0.0)
+        h_cor = _safe_match_stat(row, 'HC', 5.0)
+        a_cor = _safe_match_stat(row, 'AC', 5.0)
+        h_foul = _safe_match_stat(row, 'HF', 11.0)
+        a_foul = _safe_match_stat(row, 'AF', 11.0)
+        h_yel = _safe_match_stat(row, 'HY', 1.8)
+        a_yel = _safe_match_stat(row, 'AY', 1.8)
 
         h_pts = 3 if row['FTR'] == 'H' else (1 if row['FTR'] == 'D' else 0)
         team_history[home].append({
@@ -191,6 +236,10 @@ def calculate_rolling_features(df, rolling_window=10):
             'sot_for': h_sot,
             'sot_against': a_sot,
             'red_cards': h_red,
+            'corners_for': h_cor,
+            'corners_against': a_cor,
+            'fouls': h_foul,
+            'yellow_cards': h_yel,
             'points': h_pts,
             'is_home': True
         })
@@ -204,6 +253,10 @@ def calculate_rolling_features(df, rolling_window=10):
             'sot_for': a_sot,
             'sot_against': h_sot,
             'red_cards': a_red,
+            'corners_for': a_cor,
+            'corners_against': h_cor,
+            'fouls': a_foul,
+            'yellow_cards': a_yel,
             'points': a_pts,
             'is_home': False
         })
@@ -212,8 +265,8 @@ def calculate_rolling_features(df, rolling_window=10):
     df = pd.concat([df, rolling_df], axis=1)
     return df
 
-def get_rolling_stats(history, window):
-    """Helper to compute average statistics over rolling window."""
+def get_rolling_stats(history, window, ewma_decay=0.82):
+    """Helper to compute unweighted and exponentially weighted averages over rolling window."""
     if not history:
         return {
             'goals_scored': 1.3,
@@ -223,7 +276,14 @@ def get_rolling_stats(history, window):
             'sot_for': 4.4,
             'sot_against': 4.4,
             'red_cards': 0.06,
+            'corners_for': 5.0,
+            'corners_against': 5.0,
+            'fouls': 11.0,
+            'yellow_cards': 1.8,
             'points': 1.1,
+            'ewma_xg': 1.3,
+            'ewma_xga': 1.3,
+            'ewma_points': 1.1,
         }
         
     recent = history[-window:]
@@ -235,8 +295,59 @@ def get_rolling_stats(history, window):
         'sot_for': float(np.mean([x['sot_for'] for x in recent])),
         'sot_against': float(np.mean([x['sot_against'] for x in recent])),
         'red_cards': float(np.mean([x['red_cards'] for x in recent])),
+        'corners_for': float(np.mean([x['corners_for'] for x in recent])),
+        'corners_against': float(np.mean([x['corners_against'] for x in recent])),
+        'fouls': float(np.mean([x['fouls'] for x in recent])),
+        'yellow_cards': float(np.mean([x['yellow_cards'] for x in recent])),
         'points': float(np.mean([x['points'] for x in recent])),
+        'ewma_xg': _ewma_weighted_mean([x['xg'] for x in recent], ewma_decay),
+        'ewma_xga': _ewma_weighted_mean([x['xga'] for x in recent], ewma_decay),
+        'ewma_points': _ewma_weighted_mean([x['points'] for x in recent], ewma_decay),
     }
+
+
+def calculate_h2h_features(df, h2h_window=6):
+    """
+    Compute zero-leakage chronological head-to-head matchup features (`HomeH2HPoints`,
+    `HomeH2HGoalDiff`) over the last `h2h_window` meetings between each club pair.
+    """
+    df = df.sort_values('Date').reset_index(drop=True)
+    pair_history = {}
+    h2h_rows = []
+
+    for _, row in df.iterrows():
+        home = row['HomeTeam']
+        away = row['AwayTeam']
+        key = frozenset((home, away))
+        prior = pair_history.get(key, [])[-h2h_window:]
+
+        if prior:
+            pts_list = []
+            gd_list = []
+            for rec in prior:
+                hg_r = rec['goals'].get(home, 0.0)
+                ag_r = rec['goals'].get(away, 0.0)
+                gd_list.append(hg_r - ag_r)
+                if hg_r > ag_r:
+                    pts_list.append(3.0)
+                elif hg_r == ag_r:
+                    pts_list.append(1.0)
+                else:
+                    pts_list.append(0.0)
+            h2h_pts = float(np.mean(pts_list))
+            h2h_gd = float(np.mean(gd_list))
+        else:
+            h2h_pts = 1.35
+            h2h_gd = 0.0
+
+        h2h_rows.append({'HomeH2HPoints': h2h_pts, 'HomeH2HGoalDiff': h2h_gd})
+
+        pair_history.setdefault(key, []).append({
+            'goals': {home: float(row['FTHG']), away: float(row['FTAG'])}
+        })
+
+    h2h_df = pd.DataFrame(h2h_rows)
+    return pd.concat([df, h2h_df], axis=1)
 
 def _compute_prior_season_percentiles(df):
     """
@@ -461,6 +572,7 @@ def update_dataset_with_recent_matches():
     # Re-run full feature engineering pipeline
     combined_df, final_elos, season_final_elos = calculate_elo_ratings(combined_df)
     combined_df = calculate_rolling_features(combined_df)
+    combined_df = calculate_h2h_features(combined_df)
     combined_df = identify_promoted_teams(combined_df)
     combined_df = add_market_values_and_managers(combined_df)
     

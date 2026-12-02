@@ -5,9 +5,10 @@ import numpy as np
 import pandas as pd
 from scipy.special import gammaln
 
-from src.feature_engineering import _estimate_match_xg, _load_manager_spell_lookup
+from src.feature_engineering import _load_manager_spell_lookup
 from src.models import DixonColesModel, XGBoostPredictor, blend_predictions
 from src.pipeline_v2 import _build_xgb_features, _load_transfer_lookup
+from src.simulation_state import SimulationFeatureState
 
 
 def run_season_simulations(
@@ -88,56 +89,9 @@ def run_season_simulations(
     for t_idx, team in enumerate(active_teams):
         elo_sims[:, t_idx] = baseline_elos[team]
 
-    # 3. Seed 10-match circular rolling buffers from df_historical (including HST/AST, HR/AR, HxG/AxG)
-    ROLL_WIN = 10
-    roll_gf = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_ga = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_xg = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_xga = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_sot_for = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_sot_against = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_red = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_pts = np.zeros((num_sims, num_teams, ROLL_WIN), dtype=np.float32)
-    roll_len = np.zeros(num_teams, dtype=int)
-    roll_pos = np.zeros(num_teams, dtype=int)
-
-    df_sorted = df_historical.sort_values('Date')
-    for t_idx, team in enumerate(active_teams):
-        tm = df_sorted[(df_sorted['HomeTeam'] == team) | (df_sorted['AwayTeam'] == team)].tail(ROLL_WIN)
-        k = len(tm)
-        if k > 0:
-            gfs, gas, xgs, xgas, sfs, sas, reds, ptss = [], [], [], [], [], [], [], []
-            for _, mr in tm.iterrows():
-                h_xg_m = _estimate_match_xg(mr, 'H')
-                a_xg_m = _estimate_match_xg(mr, 'A')
-                h_sot_m = float(mr['HST']) if ('HST' in mr and pd.notna(mr['HST'])) else 4.4
-                a_sot_m = float(mr['AST']) if ('AST' in mr and pd.notna(mr['AST'])) else 4.4
-                h_red_m = float(mr['HR']) if ('HR' in mr and pd.notna(mr['HR'])) else 0.0
-                a_red_m = float(mr['AR']) if ('AR' in mr and pd.notna(mr['AR'])) else 0.0
-                if mr['HomeTeam'] == team:
-                    hg_m, ag_m = float(mr['FTHG']), float(mr['FTAG'])
-                    xg_m, xga_m = h_xg_m, a_xg_m
-                    sf_m, sa_m, rd_m = h_sot_m, a_sot_m, h_red_m
-                    p_m = 3.0 if mr['FTR'] == 'H' else (1.0 if mr['FTR'] == 'D' else 0.0)
-                else:
-                    hg_m, ag_m = float(mr['FTAG']), float(mr['FTHG'])
-                    xg_m, xga_m = a_xg_m, h_xg_m
-                    sf_m, sa_m, rd_m = a_sot_m, h_sot_m, a_red_m
-                    p_m = 3.0 if mr['FTR'] == 'A' else (1.0 if mr['FTR'] == 'D' else 0.0)
-                gfs.append(hg_m); gas.append(ag_m)
-                xgs.append(xg_m); xgas.append(xga_m)
-                sfs.append(sf_m); sas.append(sa_m)
-                reds.append(rd_m); ptss.append(p_m)
-            roll_gf[:, t_idx, :k] = np.array(gfs, dtype=np.float32)
-            roll_ga[:, t_idx, :k] = np.array(gas, dtype=np.float32)
-            roll_xg[:, t_idx, :k] = np.array(xgs, dtype=np.float32)
-            roll_xga[:, t_idx, :k] = np.array(xgas, dtype=np.float32)
-            roll_sot_for[:, t_idx, :k] = np.array(sfs, dtype=np.float32)
-            roll_sot_against[:, t_idx, :k] = np.array(sas, dtype=np.float32)
-            roll_red[:, t_idx, :k] = np.array(reds, dtype=np.float32)
-            roll_pts[:, t_idx, :k] = np.array(ptss, dtype=np.float32)
-            roll_len[t_idx] = k
-            roll_pos[t_idx] = k % ROLL_WIN
+    # 3. Seed dynamic rolling, EWMA, venue-split, and H2H buffers from df_historical
+    sim_state = SimulationFeatureState(active_teams, num_sims)
+    sim_state.seed_from_history(df_historical)
 
     # 4. Chronological vectorized season simulation loop
     max_goals = 10
@@ -183,33 +137,7 @@ def run_season_simulations(
         h_t_ns = net_spends.get(home, 174.0)
         a_t_ns = net_spends.get(away, 174.0)
 
-        h_idx_dc = dc_model.team_indices.get(home)
-        a_idx_dc = dc_model.team_indices.get(away)
-        if h_idx_dc is not None and a_idx_dc is not None:
-            lmbda_base = dc_model.attack_params[h_idx_dc] * dc_model.defense_params[a_idx_dc] * dc_model.home_advantage
-            mu_base = dc_model.attack_params[a_idx_dc] * dc_model.defense_params[h_idx_dc]
-        else:
-            lmbda_base, mu_base = 1.35, 1.15
-
-        nh = int(roll_len[h_idx])
-        na = int(roll_len[a_idx])
-        h_r_gf = roll_gf[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        h_r_ga = roll_ga[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        h_r_xg = roll_xg[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        h_r_xga = roll_xga[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        h_r_sf = roll_sot_for[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 4.4, dtype=np.float32)
-        h_r_sa = roll_sot_against[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 4.4, dtype=np.float32)
-        h_r_rd = roll_red[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 0.06, dtype=np.float32)
-        h_r_pts = roll_pts[:, h_idx, :nh].mean(axis=1) if nh > 0 else np.full(num_sims, 1.1, dtype=np.float32)
-
-        a_r_gf = roll_gf[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        a_r_ga = roll_ga[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        a_r_xg = roll_xg[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        a_r_xga = roll_xga[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.3, dtype=np.float32)
-        a_r_sf = roll_sot_for[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 4.4, dtype=np.float32)
-        a_r_sa = roll_sot_against[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 4.4, dtype=np.float32)
-        a_r_rd = roll_red[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 0.06, dtype=np.float32)
-        a_r_pts = roll_pts[:, a_idx, :na].mean(axis=1) if na > 0 else np.full(num_sims, 1.1, dtype=np.float32)
+        lmbda_base, mu_base = dc_model.get_match_rates(home, away)
 
         summary_str = str(row.get('Summary', ''))
         m_score = re.search(r'\((\d+)-(\d+)\)', summary_str)
@@ -235,53 +163,24 @@ def run_season_simulations(
 
             if save_outputs:
                 if hist_row is not None:
-                    feat_1 = {
+                    feat_1 = {c: float(hist_row[c]) for c in feature_names if c in hist_row and pd.notna(hist_row[c])}
+                    feat_1.update({
                         'EloDiff': float(hist_row['HomeElo']) - float(hist_row['AwayElo']),
-                        'HomeRollingGoalsScored': float(hist_row['HomeRollingGoalsScored']),
-                        'HomeRollingGoalsConceded': float(hist_row['HomeRollingGoalsConceded']),
-                        'HomeRollingPoints': float(hist_row['HomeRollingPoints']),
-                        'HomeRollingXG': float(hist_row.get('HomeRollingXG', hist_row['HomeRollingGoalsScored'])),
-                        'HomeRollingXGA': float(hist_row.get('HomeRollingXGA', hist_row['HomeRollingGoalsConceded'])),
-                        'HomeRollingSOTFor': float(hist_row.get('HomeRollingSOTFor', 4.4)),
-                        'HomeRollingSOTAgainst': float(hist_row.get('HomeRollingSOTAgainst', 4.4)),
-                        'HomeRollingRedCards': float(hist_row.get('HomeRollingRedCards', 0.06)),
-                        'AwayRollingGoalsScored': float(hist_row['AwayRollingGoalsScored']),
-                        'AwayRollingGoalsConceded': float(hist_row['AwayRollingGoalsConceded']),
-                        'AwayRollingPoints': float(hist_row['AwayRollingPoints']),
-                        'AwayRollingXG': float(hist_row.get('AwayRollingXG', hist_row['AwayRollingGoalsScored'])),
-                        'AwayRollingXGA': float(hist_row.get('AwayRollingXGA', hist_row['AwayRollingGoalsConceded'])),
-                        'AwayRollingSOTFor': float(hist_row.get('AwayRollingSOTFor', 4.4)),
-                        'AwayRollingSOTAgainst': float(hist_row.get('AwayRollingSOTAgainst', 4.4)),
-                        'AwayRollingRedCards': float(hist_row.get('AwayRollingRedCards', 0.06)),
                         'HomeTransferImpact': float(hist_row.get('HomeTransferImpact', h_t_imp)),
                         'AwayTransferImpact': float(hist_row.get('AwayTransferImpact', a_t_imp)),
                         'HomeNetSpend': float(hist_row.get('HomeNetSpend', h_t_ns)),
                         'AwayNetSpend': float(hist_row.get('AwayNetSpend', a_t_ns)),
-                    }
+                    })
                 else:
-                    feat_1 = {
+                    dyn_feats = sim_state.get_match_features(h_idx, a_idx)
+                    feat_1 = {c: float(dyn_feats[c].mean()) for c in dyn_feats}
+                    feat_1.update({
                         'EloDiff': float(elo_sims[:, h_idx].mean() - elo_sims[:, a_idx].mean()),
-                        'HomeRollingGoalsScored': float(h_r_gf.mean()),
-                        'HomeRollingGoalsConceded': float(h_r_ga.mean()),
-                        'HomeRollingPoints': float(h_r_pts.mean()),
-                        'HomeRollingXG': float(h_r_xg.mean()),
-                        'HomeRollingXGA': float(h_r_xga.mean()),
-                        'HomeRollingSOTFor': float(h_r_sf.mean()),
-                        'HomeRollingSOTAgainst': float(h_r_sa.mean()),
-                        'HomeRollingRedCards': float(h_r_rd.mean()),
-                        'AwayRollingGoalsScored': float(a_r_gf.mean()),
-                        'AwayRollingGoalsConceded': float(a_r_ga.mean()),
-                        'AwayRollingPoints': float(a_r_pts.mean()),
-                        'AwayRollingXG': float(a_r_xg.mean()),
-                        'AwayRollingXGA': float(a_r_xga.mean()),
-                        'AwayRollingSOTFor': float(a_r_sf.mean()),
-                        'AwayRollingSOTAgainst': float(a_r_sa.mean()),
-                        'AwayRollingRedCards': float(a_r_rd.mean()),
                         'HomeTransferImpact': h_t_imp,
                         'AwayTransferImpact': a_t_imp,
                         'HomeNetSpend': h_t_ns,
                         'AwayNetSpend': a_t_ns,
-                    }
+                    })
                 feat_1.update({
                     'HomeSquadValPercentile': h_val_pct,
                     'AwaySquadValPercentile': a_val_pct,
@@ -310,29 +209,24 @@ def run_season_simulations(
                     'AwayWin%': round(blended['AwayWin'] * 100, 2),
                     'MostLikelyScore': f"{actual_hg}-{actual_ag}",
                 })
+            if hist_row is None:
+                sim_state.advance_after_match(
+                    h_idx, a_idx,
+                    np.full(num_sims, actual_hg, dtype=int),
+                    np.full(num_sims, actual_ag, dtype=int),
+                    np.full(num_sims, lmbda_base, dtype=np.float32),
+                    np.full(num_sims, mu_base, dtype=np.float32),
+                    np.full(num_sims, h_pts, dtype=int),
+                    np.full(num_sims, a_pts, dtype=int),
+                )
             continue
 
         # Unplayed future fixture: dynamic per-trajectory features + Elo updates
         h_elos = elo_sims[:, h_idx]
         a_elos = elo_sims[:, a_idx]
-        col_map = {
+        col_map = sim_state.get_match_features(h_idx, a_idx)
+        col_map.update({
             'EloDiff': (h_elos - a_elos).astype(np.float32),
-            'HomeRollingGoalsScored': h_r_gf,
-            'HomeRollingGoalsConceded': h_r_ga,
-            'HomeRollingPoints': h_r_pts,
-            'HomeRollingXG': h_r_xg,
-            'HomeRollingXGA': h_r_xga,
-            'HomeRollingSOTFor': h_r_sf,
-            'HomeRollingSOTAgainst': h_r_sa,
-            'HomeRollingRedCards': h_r_rd,
-            'AwayRollingGoalsScored': a_r_gf,
-            'AwayRollingGoalsConceded': a_r_ga,
-            'AwayRollingPoints': a_r_pts,
-            'AwayRollingXG': a_r_xg,
-            'AwayRollingXGA': a_r_xga,
-            'AwayRollingSOTFor': a_r_sf,
-            'AwayRollingSOTAgainst': a_r_sa,
-            'AwayRollingRedCards': a_r_rd,
             'HomeSquadValPercentile': np.full(num_sims, h_val_pct, dtype=np.float32),
             'AwaySquadValPercentile': np.full(num_sims, a_val_pct, dtype=np.float32),
             'HomeTransferImpact': np.full(num_sims, h_t_imp, dtype=np.float32),
@@ -343,7 +237,7 @@ def run_season_simulations(
             'AwayNewManager': np.full(num_sims, a_new_mgr, dtype=np.float32),
             'HomePromoted': np.full(num_sims, h_prom, dtype=np.float32),
             'AwayPromoted': np.full(num_sims, a_prom, dtype=np.float32),
-        }
+        })
         X_sim = np.column_stack([col_map[c] for c in feature_names])
         xgb_probs = xgb_predictor.model.predict_proba(X_sim)
 
@@ -394,35 +288,8 @@ def run_season_simulations(
         gd_sims[:, h_idx] += hg - ag
         gd_sims[:, a_idx] += ag - hg
 
-        # Update dynamic circular rolling buffers
-        sim_h_sot = np.clip(1.4 + 1.4 * lmbdas + 0.6 * hg, 1.0, 12.0).astype(np.float32)
-        sim_a_sot = np.clip(1.4 + 1.4 * mus + 0.6 * ag, 1.0, 12.0).astype(np.float32)
-        sim_h_red = (np.random.rand(num_sims) < 0.06).astype(np.float32)
-        sim_a_red = (np.random.rand(num_sims) < 0.06).astype(np.float32)
-
-        hp_pos = int(roll_pos[h_idx])
-        ap_pos = int(roll_pos[a_idx])
-        roll_gf[:, h_idx, hp_pos] = hg.astype(np.float32)
-        roll_ga[:, h_idx, hp_pos] = ag.astype(np.float32)
-        roll_xg[:, h_idx, hp_pos] = lmbdas.astype(np.float32)
-        roll_xga[:, h_idx, hp_pos] = mus.astype(np.float32)
-        roll_sot_for[:, h_idx, hp_pos] = sim_h_sot
-        roll_sot_against[:, h_idx, hp_pos] = sim_a_sot
-        roll_red[:, h_idx, hp_pos] = sim_h_red
-        roll_pts[:, h_idx, hp_pos] = h_pts.astype(np.float32)
-        roll_pos[h_idx] = (hp_pos + 1) % ROLL_WIN
-        roll_len[h_idx] = min(ROLL_WIN, int(roll_len[h_idx]) + 1)
-
-        roll_gf[:, a_idx, ap_pos] = ag.astype(np.float32)
-        roll_ga[:, a_idx, ap_pos] = hg.astype(np.float32)
-        roll_xg[:, a_idx, ap_pos] = mus.astype(np.float32)
-        roll_xga[:, a_idx, ap_pos] = lmbdas.astype(np.float32)
-        roll_sot_for[:, a_idx, ap_pos] = sim_a_sot
-        roll_sot_against[:, a_idx, ap_pos] = sim_h_sot
-        roll_red[:, a_idx, ap_pos] = sim_a_red
-        roll_pts[:, a_idx, ap_pos] = a_pts.astype(np.float32)
-        roll_pos[a_idx] = (ap_pos + 1) % ROLL_WIN
-        roll_len[a_idx] = min(ROLL_WIN, int(roll_len[a_idx]) + 1)
+        # Update dynamic rolling, EWMA, venue-split, and H2H buffers
+        sim_state.advance_after_match(h_idx, a_idx, hg, ag, lmbdas, mus, h_pts, a_pts)
 
         # In-season Elo update across simulated outcomes
         e_h_sims = 1.0 / (1.0 + 10.0 ** ((a_elos - h_elos - 100.0) / 400.0))

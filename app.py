@@ -1168,7 +1168,14 @@ with tab5:
             selected_injury_team = st.selectbox("Select Team to Injure", ["None"] + active_teams, key="sandbox_injury_team")
             
             injury_loss = 0.0
+            selected_inj_pos = "Mixed"
             if selected_injury_team != "None":
+                selected_inj_pos = st.selectbox(
+                    "Injured Role / Position Impact",
+                    ["Mixed", "Forward", "Midfielder", "Defender", "Goalkeeper"],
+                    key="sandbox_injury_pos",
+                    help="Forwards primarily penalize attacking expected goals; Defenders/Goalkeepers weaken defensive solidity."
+                )
                 injury_loss = st.slider(
                     "Injury Impact Factor (Deficit to squad availability)",
                     min_value=0.0,
@@ -1188,8 +1195,8 @@ with tab5:
             custom_managers = {}
             
             if selected_injury_team != "None" and injury_loss > 0:
-                scenarios.append(f"🚨 **{selected_injury_team}**: Key injury active (rating deficit: {int(injury_loss*100)}%)")
-                custom_injured.append({'Team': selected_injury_team, 'Importance': injury_loss})
+                scenarios.append(f"🚨 **{selected_injury_team}** ({selected_inj_pos}): Key injury active (rating deficit: {int(injury_loss*100)}%)")
+                custom_injured.append({'Team': selected_injury_team, 'Importance': injury_loss, 'Position': selected_inj_pos})
                 
             if selected_mgr_team != "None":
                 today_str = pd.Timestamp.today().normalize().strftime('%Y-%m-%d')

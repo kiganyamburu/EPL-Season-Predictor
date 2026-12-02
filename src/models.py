@@ -10,14 +10,16 @@ from sklearn.preprocessing import LabelEncoder
 # ==============================================================================
 
 class DixonColesModel:
-    def __init__(self, time_decay_phi=0.003, xg_weight=0.4):
+    def __init__(self, time_decay_phi=0.003, xg_weight=0.4, hfa_reg_lambda=25.0):
         self.phi = time_decay_phi
         self.xg_weight = xg_weight
+        self.hfa_reg_lambda = hfa_reg_lambda
         self.teams = []
         self.team_indices = {}
         self.attack_params = None
         self.defense_params = None
         self.home_advantage = 1.0
+        self.team_hfa_offsets = None
         self.rho = 0.0
         
     def _dixon_coles_adjustment(self, x, y, lmbda, mu, rho):
@@ -87,14 +89,16 @@ class DixonColesModel:
         log_fact_away = gammaln(target_away + 1)
         
         # Initial parameters: 
-        # attack parameters (first num_teams params, default 1.0)
-        # defense parameters (next num_teams params, default -1.0)
-        # home advantage (1 param, default 0.25 in log-space)
+        # attack parameters (num_teams params, default 1.0)
+        # defense parameters (num_teams params, default -1.0 in log-space)
+        # global home advantage (1 param, default 0.25 in log-space)
+        # regularized team-specific home advantage offsets (num_teams params, default 0.0)
         # rho (1 param, default 0.0)
         init_params = np.concatenate([
             np.ones(num_teams),       # Attack (all optimized freely)
             -np.ones(num_teams),      # Defense (log-defense, so negative is better defense)
-            [0.25],                   # Log-Home Advantage
+            [0.25],                   # Log-Global Home Advantage
+            np.zeros(num_teams),      # Team-specific HFA log-offsets
             [0.0]                     # Rho
         ])
         
@@ -102,14 +106,19 @@ class DixonColesModel:
         def negative_log_likelihood(params):
             alpha = params[:num_teams]
             beta = np.exp(params[num_teams:2*num_teams]) # exponentiate to keep positive
-            gamma = np.exp(params[2*num_teams])          # exponentiate to keep positive
+            log_gamma = params[2*num_teams]
+            delta_hfa = params[2*num_teams+1:3*num_teams+1]
             rho = params[-1]
             
-            # Constraint penalty: Mean of alpha should be 1.0
-            penalty = 10000.0 * (np.mean(alpha) - 1.0)**2
+            # Constraint penalties: mean(alpha)=1.0, mean(delta_hfa)=0.0, plus L2 shrinkage on team HFA
+            penalty = (
+                10000.0 * (np.mean(alpha) - 1.0)**2
+                + 10000.0 * (np.mean(delta_hfa))**2
+                + self.hfa_reg_lambda * np.sum(delta_hfa**2)
+            )
             
-            # Dixon-Coles parameters for each match
-            lmbda = alpha[home_idx] * beta[away_idx] * gamma
+            # Dixon-Coles parameters for each match with team-specific HFA
+            lmbda = alpha[home_idx] * beta[away_idx] * np.exp(log_gamma + delta_hfa[home_idx])
             mu = alpha[away_idx] * beta[home_idx]
             
             # Catch zero values to prevent log(0)
@@ -157,6 +166,8 @@ class DixonColesModel:
         bounds.extend([(-5.0, 2.0) for _ in range(num_teams)])
         # log home advantage bounds
         bounds.append((-2.0, 2.0))
+        # regularized team-specific HFA log-offset bounds
+        bounds.extend([(-0.35, 0.35) for _ in range(num_teams)])
         # rho bounds
         bounds.append((-0.3, 0.3))
         
@@ -182,7 +193,10 @@ class DixonColesModel:
             
             # Adjust defense parameters for attack scaling
             self.defense_params = np.exp(params[num_teams:2*num_teams]) * mean_attack
-            self.home_advantage = np.exp(params[2*num_teams])
+            delta_hfa = params[2*num_teams+1:3*num_teams+1]
+            mean_delta = float(np.mean(delta_hfa))
+            self.team_hfa_offsets = delta_hfa - mean_delta
+            self.home_advantage = float(np.exp(params[2*num_teams] + mean_delta))
             self.rho = params[-1]
             
             # Print average stats
@@ -192,29 +206,30 @@ class DixonColesModel:
             print(f"Optimization FAILED: {res.message}. Falling back to default values.")
             self.attack_params = np.ones(num_teams)
             self.defense_params = np.ones(num_teams)
+            self.team_hfa_offsets = np.zeros(num_teams)
             self.home_advantage = 1.25
             self.rho = 0.0
+
+    def get_match_rates(self, home_team, away_team):
+        """Return expected home/away goal rates incorporating team-specific HFA offset."""
+        h_idx = self.team_indices.get(home_team)
+        a_idx = self.team_indices.get(away_team)
+        if h_idx is not None and a_idx is not None:
+            hfa_mult = self.home_advantage
+            if self.team_hfa_offsets is not None and h_idx < len(self.team_hfa_offsets):
+                hfa_mult *= float(np.exp(self.team_hfa_offsets[h_idx]))
+            lmbda = float(self.attack_params[h_idx] * self.defense_params[a_idx] * hfa_mult)
+            mu = float(self.attack_params[a_idx] * self.defense_params[h_idx])
+        else:
+            lmbda, mu = 1.35, 1.15
+        return max(lmbda, 1e-6), max(mu, 1e-6)
             
     def predict_match_probabilities(self, home_team, away_team, max_goals=10):
         """
         Predict Home Win, Draw, and Away Win probabilities for a match.
         Also returns the most likely scoreline.
         """
-        # Fallbacks if teams are unrecognized
-        h_idx = self.team_indices.get(home_team)
-        a_idx = self.team_indices.get(away_team)
-        
-        # Baseline rates
-        if h_idx is not None and a_idx is not None:
-            lmbda = self.attack_params[h_idx] * self.defense_params[a_idx] * self.home_advantage
-            mu = self.attack_params[a_idx] * self.defense_params[h_idx]
-        else:
-            # Fallback to general average
-            lmbda = 1.35
-            mu = 1.15
-            
-        lmbda = max(lmbda, 1e-6)
-        mu = max(mu, 1e-6)
+        lmbda, mu = self.get_match_rates(home_team, away_team)
         
         # Construct exact score probability matrix (up to max_goals x max_goals)
         score_matrix = np.zeros((max_goals + 1, max_goals + 1))
@@ -369,3 +384,57 @@ def fit_temperature_scaler(probs, true_labels, bounds=(0.5, 3.0)):
     if not res.success or _nll(res.x) >= _nll(1.0) - 1e-9:
         return 1.0
     return float(res.x)
+
+
+def fit_ensemble_and_temperature(
+    dc_probs,
+    xgb_probs,
+    true_labels,
+    dc_bounds=(0.05, 0.90),
+    temp_bounds=(0.5, 3.0),
+    default_dc_weight=0.35,
+):
+    """
+    Jointly fit optimal Dixon-Coles ensemble weight and temperature scaler T
+    minimizing out-of-sample multiclass log-loss. Returns (dc_weight, temperature).
+    """
+    dc_arr = np.asarray(dc_probs, dtype=float)
+    xgb_arr = np.asarray(xgb_probs, dtype=float)
+    labels_arr = np.asarray(true_labels, dtype=int)
+    if (
+        dc_arr.ndim != 2
+        or xgb_arr.shape != dc_arr.shape
+        or len(labels_arr) == 0
+        or dc_arr.shape[0] != len(labels_arr)
+    ):
+        return float(default_dc_weight), 1.0
+
+    row_idx = np.arange(len(labels_arr))
+
+    def _nll(params):
+        w_dc, temp = float(params[0]), float(params[1])
+        blended = w_dc * dc_arr + (1.0 - w_dc) * xgb_arr
+        blended = np.clip(blended, 1e-8, 1.0)
+        blended /= np.sum(blended, axis=1, keepdims=True)
+        logits = np.log(blended) / temp
+        logits -= np.max(logits, axis=1, keepdims=True)
+        scaled = np.exp(logits)
+        scaled /= np.sum(scaled, axis=1, keepdims=True)
+        p_true = np.clip(scaled[row_idx, labels_arr], 1e-12, 1.0)
+        return float(-np.mean(np.log(p_true)))
+
+    best_x = (float(default_dc_weight), 1.0)
+    best_loss = _nll(best_x)
+
+    for start in [(default_dc_weight, 1.12), (0.50, 1.0), (0.20, 1.30)]:
+        res = minimize(
+            _nll,
+            x0=np.array(start, dtype=float),
+            bounds=[dc_bounds, temp_bounds],
+            method='L-BFGS-B',
+        )
+        if res.success and res.fun < best_loss - 1e-9:
+            best_loss = float(res.fun)
+            best_x = (float(res.x[0]), float(res.x[1]))
+
+    return float(best_x[0]), float(best_x[1])
