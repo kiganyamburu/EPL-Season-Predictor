@@ -201,9 +201,11 @@ def compute_snapshot_title_trajectories(history_df, completed_df, num_sims=2000,
                 gd_sims[:, hi] += gd_mat[:, m_i]
                 gd_sims[:, ai] -= gd_mat[:, m_i]
 
-        # Determine champion & top 4 per simulation
+        # Determine champion, top 4, and relegation per simulation
         ranks = np.argsort(-(pts_sims + gd_sims * 1e-4), axis=1)
         champions = ranks[:, 0]
+        top4_mask = ranks[:, :4]
+        rel_mask = ranks[:, 17:] if num_teams >= 18 else ranks[:, -3:]
         label = f"GW{cnt // 10} ({cnt} played)" if cnt > 0 else "Pre-Season (0 played)"
 
         for t_idx, team in enumerate(teams):
@@ -214,7 +216,62 @@ def compute_snapshot_title_trajectories(history_df, completed_df, num_sims=2000,
                 'Team': team,
                 'ExpectedPoints': round(float(np.median(pts_sims[:, t_idx])), 1),
                 'TitleWin%': round(float(np.mean(champions == t_idx) * 100.0), 2),
+                'Top4%': round(float(np.mean(np.any(top4_mask == t_idx, axis=1)) * 100.0), 2),
+                'Relegated%': round(float(np.mean(np.any(rel_mask == t_idx, axis=1)) * 100.0), 2),
             })
 
     return pd.DataFrame(trajectory_rows)
+
+
+def compute_biggest_upsets(calib_df, top_n=10):
+    """
+    Identify completed matches where pre-match ensemble probabilities disagreed most
+    strongly with the actual result (lowest pre-match probability assigned to outcome).
+    """
+    if calib_df is None or calib_df.empty:
+        return pd.DataFrame()
+
+    df = calib_df.copy()
+    actual_p = np.where(
+        df['FTR'] == 'H', df['pH'],
+        np.where(df['FTR'] == 'D', df['pD'], df['pA'])
+    ) * 100.0
+    fav_p = np.maximum(df['pH'], np.maximum(df['pD'], df['pA'])) * 100.0
+
+    df['ActualScore'] = df['FTHG'].astype(int).astype(str) + "-" + df['FTAG'].astype(int).astype(str)
+    df['ModelFav'] = df['PredFTR']
+    df['FavProb%'] = np.round(fav_p, 1)
+    df['ActualOutcomeProb%'] = np.round(actual_p, 1)
+    df['SurpriseGap%'] = np.round(fav_p - actual_p, 1)
+
+    upsets = df[df['Correct'] == 0].sort_values(['ActualOutcomeProb%', 'SurpriseGap%'], ascending=[True, False]).head(top_n)
+    cols = ['MatchDay', 'Date', 'HomeTeam', 'AwayTeam', 'ActualScore', 'ModelFav', 'FavProb%', 'ActualOutcomeProb%', 'SurpriseGap%']
+    return upsets[[c for c in cols if c in upsets.columns]].reset_index(drop=True)
+
+
+def compute_club_predictability(calib_df):
+    """
+    Rank Premier League clubs by pre-match prediction accuracy and mean Brier score
+    across all evaluated fixtures (combining home and away appearances).
+    """
+    if calib_df is None or calib_df.empty:
+        return pd.DataFrame()
+
+    home_view = calib_df[['HomeTeam', 'Correct', 'Brier', 'LogLoss']].rename(columns={'HomeTeam': 'Team'})
+    away_view = calib_df[['AwayTeam', 'Correct', 'Brier', 'LogLoss']].rename(columns={'AwayTeam': 'Team'})
+    combined = pd.concat([home_view, away_view], ignore_index=True)
+
+    summary = (
+        combined.groupby('Team')
+        .agg(
+            Matches=('Correct', 'count'),
+            Accuracy=('Correct', lambda s: round(float(s.mean() * 100.0), 1)),
+            MeanBrier=('Brier', lambda s: round(float(s.mean()), 4)),
+            MeanLogLoss=('LogLoss', lambda s: round(float(s.mean()), 4)),
+        )
+        .reset_index()
+        .sort_values(['Accuracy', 'MeanBrier'], ascending=[False, True])
+        .reset_index(drop=True)
+    )
+    return summary
 

@@ -1071,6 +1071,82 @@ def sync_live_injuries(raw_dir='data/raw', bootstrap_json=None, ref_date=None):
     return inj_df
 
 
+def sync_fpl_players(raw_dir='data/raw', bootstrap_json=None):
+    """
+    Extract active EPL player stats (xG, xA, xGI, minutes, price, ownership, availability)
+    from FPL bootstrap-static JSON into data/raw/fpl_players.csv.
+    Falls back cleanly to keeping existing CSV when offline.
+    """
+    os.makedirs(raw_dir, exist_ok=True)
+    players_path = os.path.join(raw_dir, "fpl_players.csv")
+
+    if bootstrap_json is None:
+        try:
+            headers = {'User-Agent': 'Mozilla/5.0'}
+            resp = requests.get("https://fantasy.premierleague.com/api/bootstrap-static/", timeout=15, headers=headers)
+            if resp.status_code == 200:
+                bootstrap_json = resp.json()
+        except Exception as e:
+            print(f"Warning: could not fetch FPL player feed ({e}); keeping existing {players_path}.")
+            return pd.read_csv(players_path) if os.path.exists(players_path) else pd.DataFrame()
+
+    if not bootstrap_json or 'elements' not in bootstrap_json:
+        return pd.read_csv(players_path) if os.path.exists(players_path) else pd.DataFrame()
+
+    teams_raw = bootstrap_json.get('teams', [])
+    id_to_team = {t['id']: clean_team_name(t['name']) for t in teams_raw}
+    pos_map = {1: 'Goalkeeper', 2: 'Defender', 3: 'Midfielder', 4: 'Forward'}
+
+    rows = []
+    for el in bootstrap_json.get('elements', []):
+        status = str(el.get('status', 'a'))
+        if status == 'u':
+            continue
+        minutes = int(el.get('minutes') or 0)
+        tsb = float(el.get('selected_by_percent') or 0.0)
+        if minutes < 90 and tsb < 1.0:
+            continue
+
+        team = id_to_team.get(el.get('team'))
+        if not team:
+            continue
+
+        chance = el.get('chance_of_playing_next_round')
+        if chance is None:
+            chance = 100.0 if status == 'a' else (50.0 if status == 'd' else 0.0)
+
+        rows.append({
+            'PlayerID': int(el.get('id', 0)),
+            'Player': str(el.get('web_name') or el.get('second_name') or '').strip(),
+            'FullName': f"{el.get('first_name', '')} {el.get('second_name', '')}".strip(),
+            'Team': team,
+            'Position': pos_map.get(el.get('element_type'), 'Midfielder'),
+            'Price': round(float(el.get('now_cost') or 50) / 10.0, 1),
+            'TSB%': round(tsb, 1),
+            'Minutes': minutes,
+            'TotalPoints': int(el.get('total_points') or 0),
+            'Form': round(float(el.get('form') or 0.0), 2),
+            'xG': round(float(el.get('expected_goals') or 0.0), 2),
+            'xA': round(float(el.get('expected_assists') or 0.0), 2),
+            'xGI': round(float(el.get('expected_goal_involvements') or 0.0), 2),
+            'xGC': round(float(el.get('expected_goals_conceded') or 0.0), 2),
+            'xG_per_90': round(float(el.get('expected_goals_per_90') or 0.0), 3),
+            'xA_per_90': round(float(el.get('expected_assists_per_90') or 0.0), 3),
+            'xGI_per_90': round(float(el.get('expected_goal_involvements_per_90') or 0.0), 3),
+            'ICT': round(float(el.get('ict_index') or 0.0), 1),
+            'Status': status,
+            'ChanceOfPlaying': float(chance),
+        })
+
+    if not rows:
+        return pd.read_csv(players_path) if os.path.exists(players_path) else pd.DataFrame()
+
+    p_df = pd.DataFrame(rows).sort_values(['xGI', 'TotalPoints'], ascending=[False, False]).reset_index(drop=True)
+    p_df.to_csv(players_path, index=False)
+    print(f"Synced {len(p_df)} active EPL players from FPL API to {players_path}")
+    return p_df
+
+
 def sync_live_fixtures_and_results(raw_dir='data/raw', hist_dir='data/raw/historical', sync_injuries=True):
     """
     Synchronize 2026/27 fixtures, explicit official MatchDay numbers, live scorelines,
@@ -1093,6 +1169,8 @@ def sync_live_fixtures_and_results(raw_dir='data/raw', hist_dir='data/raw/histor
         boot_data = boot.json() if boot.status_code == 200 else None
         if sync_injuries and boot_data is not None:
             sync_live_injuries(raw_dir=raw_dir, bootstrap_json=boot_data)
+        if boot_data is not None:
+            sync_fpl_players(raw_dir=raw_dir, bootstrap_json=boot_data)
 
         fixt = requests.get("https://fantasy.premierleague.com/api/fixtures/", timeout=15, headers=headers)
         if boot_data is not None and fixt.status_code == 200:

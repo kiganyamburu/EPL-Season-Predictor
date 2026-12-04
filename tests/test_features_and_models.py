@@ -30,7 +30,10 @@ from src.v2.calibration import (
     build_prematch_calibration_df,
     compute_calibration_curve,
     compute_snapshot_title_trajectories,
+    compute_biggest_upsets,
+    compute_club_predictability,
 )
+from src.v2.fpl_assistant import compute_fdr_matrix, project_next_gw_fpl_players
 
 
 def _make_synthetic_matches():
@@ -475,6 +478,61 @@ def test_secondary_markets_and_market_value_edges(tmp_path):
     assert enriched.loc[0, "DisagreementFlag"] == "Strong Disagreement"
     assert enriched.loc[0, "BestValueEV%"] > 10.0
     assert "Tottenham Win" in str(enriched.loc[0, "BestValuePick"])
+
+
+def test_fdr_matrix_fpl_assistant_and_calibration_leaderboard(tmp_path):
+    preds = pd.DataFrame([
+        {
+            "MatchDay": 14, "Date": "2026-12-05", "HomeTeam": "Arsenal", "AwayTeam": "Burnley",
+            "Status": "Scheduled", "HomeWin%": 75.0, "Draw%": 15.0, "AwayWin%": 10.0,
+            "ExpHomeGoals": 2.4, "ExpAwayGoals": 0.6, "HomeCleanSheet%": 52.0, "AwayCleanSheet%": 12.0,
+        },
+        {
+            "MatchDay": 15, "Date": "2026-12-12", "HomeTeam": "Burnley", "AwayTeam": "Man City",
+            "Status": "Scheduled", "HomeWin%": 12.0, "Draw%": 18.0, "AwayWin%": 70.0,
+            "ExpHomeGoals": 0.7, "ExpAwayGoals": 2.3, "HomeCleanSheet%": 14.0, "AwayCleanSheet%": 50.0,
+        },
+    ])
+    elos = {"Arsenal": 1700.0, "Man City": 1690.0, "Burnley": 1390.0}
+    labels_df, scores_df, summary_df = compute_fdr_matrix(preds, elos, num_gws=5)
+    assert not summary_df.empty
+    # Burnley faces Arsenal away + Man City at home -> hardest AvgFDR > Arsenal's AvgFDR
+    avg_map = dict(zip(summary_df["Team"], summary_df["AvgFDR"]))
+    assert avg_map["Burnley"] > avg_map["Arsenal"]
+
+    players = pd.DataFrame([
+        {
+            "Player": "Saka", "Team": "Arsenal", "Position": "Midfielder", "Price": 10.2,
+            "TSB%": 45.0, "Minutes": 1000, "xG_per_90": 0.55, "xA_per_90": 0.40, "ChanceOfPlaying": 100.0,
+        },
+        {
+            "Player": "Raya", "Team": "Arsenal", "Position": "Goalkeeper", "Price": 5.6,
+            "TSB%": 25.0, "Minutes": 1000, "xG_per_90": 0.0, "xA_per_90": 0.0, "ChanceOfPlaying": 100.0,
+        },
+        {
+            "Player": "StrikerB", "Team": "Burnley", "Position": "Forward", "Price": 5.5,
+            "TSB%": 2.0, "Minutes": 900, "xG_per_90": 0.35, "xA_per_90": 0.10, "ChanceOfPlaying": 100.0,
+        },
+    ])
+    fpl_proj = project_next_gw_fpl_players(players, preds, target_gw=14)
+    assert len(fpl_proj) == 3
+    # Arsenal (ExpG=2.4) midfielder Saka outscores Burnley forward away at Arsenal
+    assert fpl_proj.iloc[0]["Player"] == "Saka"
+    assert fpl_proj.iloc[0]["Proj_xPts"] > fpl_proj[fpl_proj["Player"] == "StrikerB"]["Proj_xPts"].iloc[0]
+
+    # Calibration upsets & predictability leaderboard
+    calib = pd.DataFrame([
+        {"MatchDay": 1, "Date": "2026-08-22", "HomeTeam": "Chelsea", "AwayTeam": "Leeds", "FTHG": 1, "FTAG": 4, "FTR": "A", "pH": 0.70, "pD": 0.20, "pA": 0.10, "PredFTR": "H", "Correct": 0, "Brier": 0.45, "LogLoss": 2.30},
+        {"MatchDay": 1, "Date": "2026-08-22", "HomeTeam": "Arsenal", "AwayTeam": "Everton", "FTHG": 2, "FTAG": 0, "FTR": "H", "pH": 0.75, "pD": 0.15, "pA": 0.10, "PredFTR": "H", "Correct": 1, "Brier": 0.03, "LogLoss": 0.28},
+    ])
+    upsets = compute_biggest_upsets(calib, top_n=5)
+    assert len(upsets) == 1
+    assert upsets.loc[0, "HomeTeam"] == "Chelsea" and upsets.loc[0, "ActualScore"] == "1-4"
+    board = compute_club_predictability(calib)
+    assert set(board["Team"]) == {"Chelsea", "Leeds", "Arsenal", "Everton"}
+    assert board[board["Team"] == "Arsenal"]["Accuracy"].iloc[0] == pytest.approx(100.0)
+    assert board[board["Team"] == "Chelsea"]["Accuracy"].iloc[0] == pytest.approx(0.0)
+
 
 
 

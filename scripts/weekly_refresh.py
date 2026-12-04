@@ -96,6 +96,9 @@ def weekly_refresh(gameweek=None, real_mode=True, sync_live=True, run_sweeps=Fal
             s_hist.to_csv(standings_hist_path, index=False)
             print(f"Saved standings snapshot to {standings_hist_path}.")
 
+        from scripts.generate_weekly_digest import generate_weekly_digest
+        generate_weekly_digest()
+
         print("=== WEEKLY REFRESH COMPLETED SUCCESSFULLY ===")
         return
 

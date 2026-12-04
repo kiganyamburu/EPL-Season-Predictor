@@ -203,15 +203,17 @@ with col3:
 st.write("")
 
 # Tabs Setup
-tab1, tab2, tab3, tab_h2h, tab_transfers, tab4, tab_calib, tab5 = st.tabs([
+tab1, tab2, tab3, tab_fdr, tab_h2h, tab_fpl, tab_transfers, tab4, tab_calib, tab5 = st.tabs([
     " Standings (Live & Projected)", 
     " Standing Distributions", 
     " Match Predictions", 
+    " Club Profile & FDR",
     " Head-to-Head Simulator",
+    " FPL Assistant",
     " Squad Transfers & Signings",
-    "Narrative Insights",
-    "Model Calibration & Accuracy",
-    "What-If Sandbox"
+    " Narrative Insights",
+    " Model Calibration & Accuracy",
+    " What-If Sandbox"
 ])
 
 # ------------------------------------------------------------------------------
@@ -246,6 +248,13 @@ with tab1:
             'Relegation %': '{:.2f}%'
         })
         st.dataframe(styler, width='stretch', height=730)
+        st.download_button(
+            "⬇️ Download Projected Standings (CSV)",
+            data=standings_df.to_csv(index=False).encode('utf-8'),
+            file_name="epl_2627_projected_standings.csv",
+            mime="text/csv",
+            key="dl_proj_standings"
+        )
         
     elif table_mode == "Current Live Standings (Played So Far)":
         if live_df is not None and not live_df.empty:
@@ -294,6 +303,13 @@ with tab1:
                 subset=['Pts', 'GD'], cmap='Blues'
             )
             st.dataframe(styler_live, width='stretch', height=730, hide_index=True)
+            st.download_button(
+                "⬇️ Download Live Standings (CSV)",
+                data=display_live.to_csv(index=False).encode('utf-8'),
+                file_name="epl_2627_live_standings.csv",
+                mime="text/csv",
+                key="dl_live_standings"
+            )
         else:
             st.info("No completed match results recorded in the fixtures feed yet.")
             
@@ -540,6 +556,13 @@ with tab3:
             height=430,
             hide_index=True
         )
+        st.download_button(
+            "⬇️ Download Filtered Match Predictions & Edges (CSV)",
+            data=filtered_preds.to_csv(index=False).encode('utf-8'),
+            file_name="epl_2627_filtered_predictions.csv",
+            mime="text/csv",
+            key="dl_filtered_preds"
+        )
         
         # Interactive Match Detail card showing explainability breakdown
         st.write("---")
@@ -645,6 +668,139 @@ with tab3:
                 else:
                     st.info("No scheduled fixtures currently have published bookmaker odds; switch scope to view recent Gameweek closing market benchmarks.")
 
+
+# ------------------------------------------------------------------------------
+# TAB FDR & CLUB PROFILE: FIXTURE DIFFICULTY MATRIX & CLUB DEEP-DIVE
+# ------------------------------------------------------------------------------
+with tab_fdr:
+    st.subheader("📅 Fixture Difficulty Rating (FDR) Matrix & Club Deep-Dive")
+
+    elos_map = {}
+    if os.path.exists('data/processed/final_elos.csv'):
+        f_elo_df = pd.read_csv('data/processed/final_elos.csv')
+        elos_map = dict(zip(f_elo_df['Team'], f_elo_df['Elo']))
+
+    st.markdown("### 🚦 Fixture Difficulty Matrix (Next 5–8 Gameweeks)")
+    st.write("Ratings scale from **1.0 (Easiest)** to **5.0 (Hardest)** based on opponent current Elo (adjusted for Home/Away venue) and predicted non-win probability. Clubs are sorted from easiest upcoming run-in to hardest.")
+    fdr_gws = st.slider("Upcoming Gameweeks Window", min_value=5, max_value=8, value=6, key="fdr_window_slider")
+
+    from src.v2.fpl_assistant import compute_fdr_matrix
+    fdr_labels_df, fdr_scores_df, fdr_summary_df = compute_fdr_matrix(preds_df, elos_map, num_gws=fdr_gws)
+
+    if not fdr_scores_df.empty:
+        fix_cols = [c for c in fdr_scores_df.columns if c != 'Team']
+        z_fdr = fdr_scores_df[fix_cols].to_numpy(dtype=float)
+        text_fdr = fdr_labels_df[fix_cols].to_numpy(dtype=str)
+        teams_fdr = fdr_scores_df['Team'].tolist()
+
+        fig_fdr = go.Figure(data=go.Heatmap(
+            z=z_fdr,
+            x=fix_cols,
+            y=teams_fdr,
+            text=text_fdr,
+            texttemplate="%{text}",
+            textfont=dict(size=10, color="white"),
+            colorscale="RdYlGn_r",
+            zmin=1.0,
+            zmax=5.0,
+            colorbar=dict(title="FDR (1–5)")
+        ))
+        fig_fdr.update_layout(
+            paper_bgcolor='rgba(0,0,0,0)',
+            plot_bgcolor='rgba(0,0,0,0)',
+            font=dict(color='#e2e8f0'),
+            yaxis=dict(autorange="reversed"),
+            height=680,
+            margin=dict(l=20, r=20, t=20, b=20)
+        )
+        st.plotly_chart(fig_fdr, width='stretch')
+
+    st.write("---")
+    st.markdown("### 🏟️ Club Deep-Dive & Team Profile")
+    club_list = sorted(list(standings_df['Team'].unique()))
+    selected_club = st.selectbox("Select Club to Inspect:", club_list, key="club_profile_selector")
+
+    club_live = live_df[live_df['Team'] == selected_club].iloc[0] if (live_df is not None and (live_df['Team'] == selected_club).any()) else None
+    club_proj = standings_df[standings_df['Team'] == selected_club].iloc[0]
+    top4_cutoff_pts = float(standings_df.iloc[3]['ExpectedPoints']) if len(standings_df) >= 4 else 65.0
+    safety_cutoff_pts = float(standings_df.iloc[16]['ExpectedPoints']) if len(standings_df) >= 17 else 39.0
+
+    sched_club = preds_df[
+        (preds_df['Status'] == 'Scheduled') &
+        ((preds_df['HomeTeam'] == selected_club) | (preds_df['AwayTeam'] == selected_club))
+    ].copy() if (preds_df is not None and 'Status' in preds_df.columns) else pd.DataFrame()
+    rem_games = len(sched_club)
+    live_pts = int(club_live['Pts']) if club_live is not None else 0
+    live_rank_str = f"#{int(club_live['Rank'])} ({live_pts} pts)" if club_live is not None else "N/A"
+    club_elo_val = elos_map.get(selected_club, 1500.0)
+
+    top4_need = max(0.0, top4_cutoff_pts - live_pts)
+    surv_need = max(0.0, safety_cutoff_pts - live_pts)
+    top4_ppg = top4_need / rem_games if rem_games > 0 else 0.0
+    surv_ppg = surv_need / rem_games if rem_games > 0 else 0.0
+
+    cp1, cp2, cp3, cp4 = st.columns(4)
+    with cp1:
+        st.metric("Current Live Standing", live_rank_str)
+    with cp2:
+        st.metric("Current Elo Rating", f"{club_elo_val:.1f}", delta=f"Proj Pts: {club_proj['ExpectedPoints']:.1f}")
+    with cp3:
+        st.metric(f"Top 4 Target (~{top4_cutoff_pts:.0f} pts)", f"+{top4_need:.0f} pts needed", delta=f"{top4_ppg:.2f} PPG over {rem_games} gms")
+    with cp4:
+        st.metric(f"Survival Target (~{safety_cutoff_pts:.0f} pts)", f"+{surv_need:.0f} pts needed", delta=f"{surv_ppg:.2f} PPG over {rem_games} gms")
+
+    if os.path.exists('data/processed/matches_with_features.csv'):
+        mwf_cols = ['Season', 'Date', 'HomeTeam', 'AwayTeam', 'HomeElo', 'AwayElo', 'HomeRollingXG', 'HomeRollingXGA', 'AwayRollingXG', 'AwayRollingXGA']
+        mwf_avail = pd.read_csv('data/processed/matches_with_features.csv', nrows=0).columns.tolist()
+        mwf_df = pd.read_csv('data/processed/matches_with_features.csv', usecols=[c for c in mwf_cols if c in mwf_avail])
+        mwf_2627 = mwf_df[(mwf_df['Season'] == '2026-2027') & ((mwf_df['HomeTeam'] == selected_club) | (mwf_df['AwayTeam'] == selected_club))].copy()
+        if not mwf_2627.empty:
+            mwf_2627['Date'] = pd.to_datetime(mwf_2627['Date'])
+            mwf_2627 = mwf_2627.sort_values('Date').reset_index(drop=True)
+            mwf_2627['TeamElo'] = np.where(mwf_2627['HomeTeam'] == selected_club, mwf_2627['HomeElo'], mwf_2627['AwayElo'])
+            mwf_2627['RollingXG'] = np.where(mwf_2627['HomeTeam'] == selected_club, mwf_2627.get('HomeRollingXG', 1.3), mwf_2627.get('AwayRollingXG', 1.3))
+            mwf_2627['RollingXGA'] = np.where(mwf_2627['HomeTeam'] == selected_club, mwf_2627.get('HomeRollingXGA', 1.3), mwf_2627.get('AwayRollingXGA', 1.3))
+
+            c_tr1, c_tr2 = st.columns(2)
+            with c_tr1:
+                fig_elo = px.line(mwf_2627, x='Date', y='TeamElo', markers=True, title=f"{selected_club} — 2026/27 Elo Trajectory")
+                fig_elo.update_traces(line=dict(color='#00f2fe', width=3))
+                fig_elo.update_layout(template="plotly_dark", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=340)
+                st.plotly_chart(fig_elo, width='stretch')
+            with c_tr2:
+                fig_xg = go.Figure()
+                fig_xg.add_trace(go.Scatter(x=mwf_2627['Date'], y=mwf_2627['RollingXG'], mode='lines+markers', name='Rolling xG For', line=dict(color='#10b981', width=3)))
+                fig_xg.add_trace(go.Scatter(x=mwf_2627['Date'], y=mwf_2627['RollingXGA'], mode='lines+markers', name='Rolling xGA Against', line=dict(color='#ef4444', width=3)))
+                fig_xg.update_layout(title=f"{selected_club} — 10-Match Rolling xG vs. xGA", template="plotly_dark", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=340)
+                st.plotly_chart(fig_xg, width='stretch')
+
+    c_inj_col, c_rem_col = st.columns([1, 1.3])
+    with c_inj_col:
+        st.markdown(f"#### 🏥 Live Injuries & Suspensions ({selected_club})")
+        if os.path.exists('data/raw/injuries_mock.csv'):
+            inj_df = pd.read_csv('data/raw/injuries_mock.csv')
+            club_inj = inj_df[inj_df['Team'] == selected_club][['Player', 'Position', 'Importance', 'StartDate', 'EndDate']]
+            if not club_inj.empty:
+                st.dataframe(club_inj, width='stretch', hide_index=True, height=280)
+            else:
+                st.success(f"No active first-team injuries recorded for {selected_club}.")
+    with c_rem_col:
+        st.markdown(f"#### 🗓️ Remaining Schedule ({selected_club})")
+        if not sched_club.empty:
+            rem_rows = []
+            for _, r in sched_club.head(10).iterrows():
+                is_h = r['HomeTeam'] == selected_club
+                win_p = r['HomeWin%'] if is_h else r['AwayWin%']
+                exp_pts = (win_p * 3.0 + r['Draw%'] * 1.0) / 100.0
+                rem_rows.append({
+                    'GW': int(r['MatchDay']),
+                    'Date': r['Date'],
+                    'Opponent': f"{'vs ' if is_h else '@ '}{r['AwayTeam'] if is_h else r['HomeTeam']}",
+                    'Win %': round(float(win_p), 1),
+                    'Draw %': round(float(r['Draw%']), 1),
+                    'Exp Pts': round(float(exp_pts), 2),
+                })
+            st.dataframe(pd.DataFrame(rem_rows), width='stretch', hide_index=True, height=280)
 
 # ------------------------------------------------------------------------------
 # TAB H2H: HEAD-TO-HEAD SIMULATOR & SCORE HEATMAP
@@ -879,6 +1035,99 @@ with tab_h2h:
 
 
 # ------------------------------------------------------------------------------
+# TAB FPL: FPL PLAYER PROJECTIONS & CAPTAINCY ASSISTANT
+# ------------------------------------------------------------------------------
+with tab_fpl:
+    st.subheader("🎯 FPL Player Projections & Captaincy Assistant")
+    st.write("Combines official FPL `bootstrap-static` player xGI/minutes/availability shares with our Monte Carlo expected goals and clean-sheet probabilities to project Next-Gameweek expected FPL points (`Proj_xPts`).")
+
+    fpl_players_path = 'data/raw/fpl_players.csv'
+    if not os.path.exists(fpl_players_path):
+        st.info("No FPL player dataset found (`data/raw/fpl_players.csv`). Run `scripts/weekly_refresh.py` or `sync_fpl_players()` to populate live player profiles.")
+    elif preds_df is not None:
+        players_df = pd.read_csv(fpl_players_path)
+        sched_gws = sorted(preds_df[preds_df['Status'] == 'Scheduled']['MatchDay'].unique().tolist()) if 'Status' in preds_df.columns else []
+        if not sched_gws:
+            st.info("No remaining scheduled gameweeks available for FPL projection.")
+        else:
+            cf1, cf2, cf3, cf4 = st.columns(4)
+            with cf1:
+                fpl_gw = st.selectbox("Target Gameweek", sched_gws, index=0, key="fpl_target_gw")
+            with cf2:
+                fpl_pos = st.selectbox("Position", ["All", "Forward", "Midfielder", "Defender", "Goalkeeper"], key="fpl_pos_filter")
+            with cf3:
+                fpl_max_price = st.slider("Max Price (£M)", min_value=4.0, max_value=16.5, value=16.5, step=0.5, key="fpl_price_filter")
+            with cf4:
+                fpl_diff_only = st.checkbox("Differentials Only (<10% TSB)", value=False, key="fpl_diff_only")
+
+            from src.v2.fpl_assistant import project_next_gw_fpl_players
+            fpl_proj = project_next_gw_fpl_players(players_df, preds_df, target_gw=fpl_gw)
+
+            if not fpl_proj.empty:
+                top_cap = fpl_proj.iloc[0]
+                diff_sub = fpl_proj[fpl_proj['TSB%'] < 10.0]
+                top_diff = diff_sub.iloc[0] if not diff_sub.empty else top_cap
+                def_sub = fpl_proj[fpl_proj['Position'].isin(['Defender', 'Goalkeeper'])]
+                top_def = def_sub.iloc[0] if not def_sub.empty else top_cap
+
+                fk1, fk2, fk3 = st.columns(3)
+                with fk1:
+                    st.markdown(f"""
+                    <div class="kpi-card" style="padding: 16px;">
+                        <div style="font-size: 1.6rem; font-weight: 800; color: #10b981;">{top_cap['Player']} ({top_cap['Proj_xPts']:.2f} xPts)</div>
+                        <div class="kpi-label">#1 GW{fpl_gw} Captaincy Pick • {top_cap['Team']} {top_cap['NextFixture']}</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+                with fk2:
+                    st.markdown(f"""
+                    <div class="kpi-card" style="padding: 16px;">
+                        <div style="font-size: 1.6rem; font-weight: 800; color: #00f2fe;">{top_diff['Player']} ({top_diff['Proj_xPts']:.2f} xPts)</div>
+                        <div class="kpi-label">Top Differential ({top_diff['TSB%']:.1f}% TSB) • {top_diff['Team']}</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+                with fk3:
+                    st.markdown(f"""
+                    <div class="kpi-card" style="padding: 16px;">
+                        <div style="font-size: 1.6rem; font-weight: 800; color: #a855f7;">{top_def['Player']} ({top_def['TeamCS%']:.1f}% CS)</div>
+                        <div class="kpi-label">Top Defensive Pick ({top_def['Proj_xPts']:.2f} xPts) • {top_def['Team']}</div>
+                    </div>
+                    """, unsafe_allow_html=True)
+
+                st.write("")
+                view_fpl = fpl_proj[fpl_proj['Price'] <= fpl_max_price].copy()
+                if fpl_pos != "All":
+                    view_fpl = view_fpl[view_fpl['Position'] == fpl_pos]
+                if fpl_diff_only:
+                    view_fpl = view_fpl[view_fpl['TSB%'] < 10.0]
+
+                c_fpl1, c_fpl2 = st.columns([1.35, 1])
+                with c_fpl1:
+                    st.dataframe(
+                        view_fpl[['Player', 'Team', 'Position', 'Price', 'TSB%', 'NextFixture', 'TeamExpG', 'TeamCS%', 'Proj_xG', 'Proj_xA', 'Chance%', 'Proj_xPts']].head(50).style.format({
+                            'Price': '£{:.1f}M',
+                            'TSB%': '{:.1f}%',
+                            'TeamCS%': '{:.1f}%',
+                            'TeamExpG': '{:.2f}',
+                            'Proj_xG': '{:.2f}',
+                            'Proj_xA': '{:.2f}',
+                            'Proj_xPts': '{:.2f}',
+                        }).background_gradient(subset=['Proj_xPts'], cmap='Greens'),
+                        width='stretch',
+                        height=460,
+                        hide_index=True
+                    )
+                with c_fpl2:
+                    top_chart = view_fpl.head(15).sort_values('Proj_xPts', ascending=True)
+                    if not top_chart.empty:
+                        fig_fpl = px.bar(
+                            top_chart, x='Proj_xPts', y='Player', color='Position', orientation='h',
+                            hover_data=['Team', 'Price', 'TSB%', 'NextFixture'],
+                            title=f"Top 15 Projected GW{fpl_gw} Scorers"
+                        )
+                        fig_fpl.update_layout(template="plotly_dark", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=460)
+                        st.plotly_chart(fig_fpl, width='stretch')
+
+# ------------------------------------------------------------------------------
 # TAB TRANSFERS: SQUAD TRANSFERS & SIGNINGS
 # ------------------------------------------------------------------------------
 with tab_transfers:
@@ -1049,6 +1298,10 @@ def load_calibration_artifacts(_completed_df):
             if mask.any():
                 traj_df.loc[mask, 'TitleWin%'] = sr['TitleWin%']
                 traj_df.loc[mask, 'ExpectedPoints'] = sr['ExpectedPoints']
+                if 'Top4%' in sr:
+                    traj_df.loc[mask, 'Top4%'] = sr['Top4%']
+                if 'Relegated%' in sr:
+                    traj_df.loc[mask, 'Relegated%'] = sr['Relegated%']
 
     eval_df = pd.read_csv(eval_path) if os.path.exists(eval_path) else None
     return calib_df, curve_df, traj_df, eval_df
@@ -1167,7 +1420,18 @@ with tab_calib:
 
         with col_traj:
             if not traj_df.empty:
-                top_defaults = standings_df.sort_values('TitleWin%', ascending=False)['Team'].head(5).tolist()
+                traj_metric = st.selectbox(
+                    "Trajectory Metric:",
+                    ["TitleWin%", "Top4%", "Relegated%", "ExpectedPoints"],
+                    key="calib_traj_metric"
+                )
+                if traj_metric == "Relegated%":
+                    top_defaults = standings_df.sort_values('Relegated%', ascending=False)['Team'].head(5).tolist()
+                elif traj_metric == "Top4%":
+                    top_defaults = standings_df.sort_values('Top4%', ascending=False)['Team'].head(5).tolist()
+                else:
+                    top_defaults = standings_df.sort_values('TitleWin%', ascending=False)['Team'].head(5).tolist()
+
                 traj_teams = st.multiselect(
                     "Teams to Track Across Snapshots:",
                     sorted(traj_df['Team'].unique().tolist()),
@@ -1183,15 +1447,37 @@ with tab_calib:
                 if traj_teams:
                     sub_traj = traj_df[traj_df['Team'].isin(traj_teams)].sort_values('CompletedMatchesCount')
                     fig_traj = px.line(
-                        sub_traj, x='SnapshotLabel', y='TitleWin%', color='Team', markers=True,
+                        sub_traj, x='SnapshotLabel', y=traj_metric, color='Team', markers=True,
                         category_orders={'SnapshotLabel': ordered_labels},
-                        title="Title Win % Trajectory Across Archived Snapshots"
+                        title=f"{traj_metric} Trajectory Across Archived Snapshots"
                     )
                     fig_traj.update_layout(
-                        xaxis_title="Season Snapshot", yaxis_title="Title Win %",
+                        xaxis_title="Season Snapshot", yaxis_title=traj_metric,
                         template="plotly_dark", paper_bgcolor='rgba(0,0,0,0)', plot_bgcolor='rgba(0,0,0,0)', height=360
                     )
                     st.plotly_chart(fig_traj, width='stretch')
+
+        from src.v2.calibration import compute_biggest_upsets, compute_club_predictability
+        upsets_df = compute_biggest_upsets(calib_df, top_n=10)
+        club_pred_df = compute_club_predictability(calib_df)
+
+        st.write("---")
+        col_up, col_cp = st.columns([1.2, 1])
+        with col_up:
+            st.markdown("### 💥 Biggest Upsets vs. Model")
+            if not upsets_df.empty:
+                st.dataframe(upsets_df, width='stretch', height=360, hide_index=True)
+            else:
+                st.info("No upsets recorded yet.")
+        with col_cp:
+            st.markdown("### 🏆 Per-Club Predictability Leaderboard")
+            if not club_pred_df.empty:
+                st.dataframe(
+                    club_pred_df.style.format({'Accuracy': '{:.1f}%', 'MeanBrier': '{:.4f}', 'MeanLogLoss': '{:.4f}'}).background_gradient(subset=['Accuracy'], cmap='Tealgrn'),
+                    width='stretch',
+                    height=360,
+                    hide_index=True
+                )
 
         if eval_df is not None and not eval_df.empty:
             st.write("---")

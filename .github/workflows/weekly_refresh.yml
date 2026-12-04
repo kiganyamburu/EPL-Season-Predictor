@@ -44,6 +44,12 @@ jobs:
       - name: Verify data integrity and model tests pass before committing
         run: python -m pytest -v
 
+      - name: Generate weekly digest & dispatch alert (if DISCORD_WEBHOOK_URL configured)
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          THE_ODDS_API_KEY: ${{ secrets.THE_ODDS_API_KEY }}
+        run: python scripts/generate_weekly_digest.py
+
       - name: Commit and push updated fixtures, features, and projections
         run: |
           git config user.name "github-actions[bot]"
