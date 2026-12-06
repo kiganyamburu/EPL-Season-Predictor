@@ -1498,8 +1498,6 @@ with tab_calib:
 # Helper to load historical data and configs for Sandbox
 @st.cache_resource
 def load_sandbox_data():
-    import pandas as pd
-    import os
     from src.v2.config import get_v2_config
     
     matches_path = 'data/processed/matches_with_features.csv'

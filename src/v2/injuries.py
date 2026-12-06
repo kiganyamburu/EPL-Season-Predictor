@@ -1,6 +1,5 @@
 import os
 import pandas as pd
-import numpy as np
 
 # Maps player Position to (attack_weight, defense_weight); weights sum to 1.0
 _POSITION_WEIGHTS = {

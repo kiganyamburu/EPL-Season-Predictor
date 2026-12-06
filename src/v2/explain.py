@@ -1,6 +1,5 @@
 import os
 import pandas as pd
-import numpy as np
 
 def explain_match_prediction(
     home_team, away_team, date_str,

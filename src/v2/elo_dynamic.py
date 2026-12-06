@@ -1,5 +1,3 @@
-import numpy as np
-
 def get_expected_scores(h_elo, a_elo, hfa=100):
     """
     Calculate expected scores (win probabilities) using standard Elo logic.

@@ -1,7 +1,7 @@
 import os
 import numpy as np
 import pandas as pd
-from sklearn.metrics import log_loss, brier_score_loss
+from sklearn.metrics import log_loss
 
 def de_vig_odds(h_odds, d_odds, a_odds):
     """

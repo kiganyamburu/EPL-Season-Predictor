@@ -1,5 +1,4 @@
 import numpy as np
-import pandas as pd
 
 from src.feature_engineering import _estimate_match_xg, _safe_match_stat
 

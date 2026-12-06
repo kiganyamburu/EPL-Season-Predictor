@@ -1,5 +1,3 @@
-import os
-import pandas as pd
 import numpy as np
 
 # Average historical performance of promoted teams over last 10 seasons

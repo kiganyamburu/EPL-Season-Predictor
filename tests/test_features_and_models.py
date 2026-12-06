@@ -579,7 +579,6 @@ def test_stacked_meta_learner_fit_predict_and_roundtrip():
 
 def test_asian_handicap_probs_and_market_edges(tmp_path):
     from src.models import compute_asian_handicap_probs
-    from src.v2.market import attach_market_value_edges
 
     # Symmetric 11x11 scoreline grid: AH 0.0 must have exact 50/50 conditional cover
     mat = np.eye(11) * 0.02

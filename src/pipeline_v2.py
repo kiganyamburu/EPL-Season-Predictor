@@ -4,7 +4,6 @@ import re
 import numpy as np
 import pandas as pd
 from sklearn.metrics import log_loss, accuracy_score
-from scipy.stats import poisson
 from scipy.special import gammaln
 
 # Import v2 modules
@@ -16,7 +15,7 @@ from src.v2.injuries import InjuryTracker
 from src.v2.congestion import calculate_rest_days, add_congestion_features
 from src.v2.promoted import get_promoted_teams, blend_promoted_predictions
 from src.v2.elo_dynamic import update_elos, get_expected_scores
-from src.v2.market import evaluate_market_benchmark, extract_market_probs, attach_market_value_edges
+from src.v2.market import evaluate_market_benchmark, attach_market_value_edges
 from src.v2.bayesian_form import initialize_form, update_form_state, adjust_goals_with_form
 from src.v2.explain import explain_match_prediction
 from src.models import (
@@ -1200,12 +1199,6 @@ def run_feature_sweeps():
     print("\n=== SWEEP COMPLETED SUCCESSFULLY ===")
     print(report_df.to_string(index=False))
     
-    # Save markdown report to artifacts folder
-    # Path is: C:\Users\User\.gemini\antigravity-ide\brain\d0b296b3-350f-4ad4-8d05-a395caea6b47\evaluation_report.md
-    # Wait, we will create the file programmatically.
-    # To keep code simple, we'll write it directly inside this script to a workspace path,
-    # and then we'll copy/write it as an artifact.
-    # Actually, we can write it to output/evaluation_report_raw.csv or write the markdown file directly to output/evaluation_report.md.
     os.makedirs('output', exist_ok=True)
     report_df.to_csv('output/evaluation_report.csv', index=False)
     
