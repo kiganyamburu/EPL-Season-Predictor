@@ -2,7 +2,6 @@ Team,Player,Position,Importance,StartDate,EndDate
 Arsenal,Bukayo Saka,Midfielder,0.11,2026-10-21,2026-12-20
 Arsenal,Martín Zubimendi Ibáñez,Midfielder,0.06,2026-11-16,2026-12-13
 Aston Villa,Matteo Ruggeri,Defender,0.06,2026-10-10,2026-12-13
-Aston Villa,Tyrone Mings,Defender,0.04,2026-12-06,2026-12-18
 Brentford,Aaron Hickey,Defender,0.08,2026-11-17,2026-12-12
 Brentford,Callum Wilson,Forward,0.07,2026-11-28,2026-12-12
 Brentford,Nathan Collins,Defender,0.07,2026-11-16,2026-12-12
@@ -45,19 +44,17 @@ Leeds,Daniel James,Midfielder,0.06,2026-12-03,2027-01-22
 Leeds,Noah Okafor,Midfielder,0.04,2026-12-05,2026-12-18
 Liverpool,Alexis Mac Allister,Midfielder,0.14,2026-12-05,2026-12-19
 Liverpool,Bradley Barcola,Midfielder,0.12,2026-12-05,2026-12-19
-Liverpool,Cody Gakpo,Midfielder,0.11,2026-11-22,2026-12-12
 Liverpool,Ryan Gravenberch,Midfielder,0.08,2026-11-03,2027-01-22
+Liverpool,Cody Gakpo,Midfielder,0.06,2026-11-22,2026-12-18
 Liverpool,Hugo Ekitiké,Forward,0.05,2026-07-23,2027-01-22
 Liverpool,Jeremie Frimpong,Defender,0.04,2026-12-05,2026-12-18
 Man City,Mateo Kovačić,Midfielder,0.04,2026-12-05,2026-12-18
 Man United,Leny Yoro,Defender,0.1,2026-12-05,2027-01-22
 Man United,Carlos Baleba,Midfielder,0.07,2026-11-03,2027-02-01
-Man United,Harry Maguire,Defender,0.07,2026-12-05,2026-12-18
 Man United,Benjamin Sesko,Forward,0.06,2026-09-20,2027-01-22
 Man United,Manuel Ugarte Ribeiro,Midfielder,0.05,2026-07-23,2027-01-22
 Man United,Kobbie Mainoo,Midfielder,0.04,2026-12-06,2026-12-18
 Man United,Lisandro Martínez,Defender,0.04,2026-12-07,2026-12-18
-Man United,Luke Shaw,Defender,0.04,2026-12-05,2026-12-18
 Man United,Marcus Rashford,Midfielder,0.04,2026-10-20,2026-12-18
 Newcastle,Amar Dedic,Defender,0.12,2026-12-06,2026-12-19
 Newcastle,Sean Steur,Midfielder,0.04,2026-11-29,2026-12-18
