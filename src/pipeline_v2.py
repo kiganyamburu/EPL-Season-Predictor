@@ -22,7 +22,8 @@ from src.v2.explain import explain_match_prediction
 from src.models import (
     DixonColesModel, XGBoostPredictor, blend_predictions,
     apply_temperature_scaling, fit_temperature_scaler, fit_ensemble_and_temperature,
-    rescale_score_matrix, extract_secondary_markets
+    rescale_score_matrix, extract_secondary_markets,
+    StackedMetaLearner, extract_meta_features,
 )
 from src.simulation_state import SimulationFeatureState
 
@@ -124,7 +125,7 @@ def _load_transfer_lookup(transfers_path='data/raw/transfers.csv'):
     return impacts, net_spends
 
 
-def run_backtest_v2(df, config, config_name="Model", return_details=False, test_season='2024-2025', return_components=False):
+def run_backtest_v2(df, config, config_name="Model", return_details=False, test_season='2024-2025', return_components=False, return_meta_inputs=False):
     """
     Perform v2 walk-forward backtest on `test_season`, training strictly on earlier seasons.
     """
@@ -166,6 +167,11 @@ def run_backtest_v2(df, config, config_name="Model", return_details=False, test_
     model_probs = []
     dc_probs_list = []
     xgb_probs_list = []
+    dc_matrices_list = []
+    elo_diffs_list = []
+    meta_model = None
+    if config.get('meta_learner') and config.get('meta_learner_weights'):
+        meta_model = StackedMetaLearner.from_dict(config.get('meta_learner_weights'))
     
     # Track dynamic Elo and form chronologically through the test season
     # Start of 2024/25 Elo is final Elo of 2023/24 regressed
@@ -314,14 +320,21 @@ def run_backtest_v2(df, config, config_name="Model", return_details=False, test_
         
         dc_probs_list.append([dc_a, dc_d, dc_h])
         xgb_probs_list.append([xgb_prob_arr[0], xgb_prob_arr[1], xgb_prob_arr[2]])
+        if return_meta_inputs:
+            dc_matrices_list.append(score_matrix)
+            elo_diffs_list.append(h_elo - a_elo)
 
-        # 4. Blend and calibrate
-        dc_w = config.get('dc_weight', 0.5)
-        blended = blend_predictions(dc_pred_dict, xgb_pred_dict, dc_weight=dc_w)
-        probs_row = np.array([blended['AwayWin'], blended['Draw'], blended['HomeWin']], dtype=float)
-        cal_temp = config.get('calibration_temp', 1.0)
-        if cal_temp != 1.0:
-            probs_row = apply_temperature_scaling(probs_row, cal_temp)
+        # 4. Blend/stack and calibrate
+        if meta_model is not None and meta_model.is_fitted:
+            meta_x = extract_meta_features(score_matrix, xgb_prob_arr, h_elo - a_elo)
+            probs_row = meta_model.predict_proba(meta_x)[0]
+        else:
+            dc_w = config.get('dc_weight', 0.5)
+            blended = blend_predictions(dc_pred_dict, xgb_pred_dict, dc_weight=dc_w)
+            probs_row = np.array([blended['AwayWin'], blended['Draw'], blended['HomeWin']], dtype=float)
+            cal_temp = config.get('calibration_temp', 1.0)
+            if cal_temp != 1.0:
+                probs_row = apply_temperature_scaling(probs_row, cal_temp)
         model_probs.append(probs_row)
         
         # 5. In-season dynamic Elo and form updates
@@ -344,6 +357,12 @@ def run_backtest_v2(df, config, config_name="Model", return_details=False, test_
     acc = accuracy_score(true_labels, np.argmax(model_probs, axis=1))
     brier = compute_brier_score(true_labels, model_probs)
     
+    if return_meta_inputs:
+        return (
+            loss, brier, acc, model_probs, true_labels,
+            np.array(dc_probs_list), np.array(xgb_probs_list),
+            np.array(dc_matrices_list), np.array(elo_diffs_list),
+        )
     if return_components:
         return loss, brier, acc, model_probs, true_labels, np.array(dc_probs_list), np.array(xgb_probs_list)
     if return_details:
@@ -406,7 +425,7 @@ def fit_dynamic_temperature(df, config, target_season='2026-2027', min_val_match
         config_name=f"Temperature Calibration Validation ({val_season})",
         return_details=True,
         test_season=val_season,
-        return_components=True,
+        return_meta_inputs=True,
     )
     if bt_res is None:
         return {
@@ -415,10 +434,13 @@ def fit_dynamic_temperature(df, config, target_season='2026-2027', min_val_match
             'validation_season': str(val_season),
             'pre_cal_logloss': None,
             'post_cal_logloss': None,
+            'meta_cv_logloss': None,
+            'use_meta_learner': False,
+            'meta_learner': None,
             'n_matches': 0,
         }
 
-    pre_loss, _, _, val_probs, val_labels, dc_probs, xgb_probs = bt_res
+    pre_loss, _, _, val_probs, val_labels, dc_probs, xgb_probs, dc_matrices, elo_diffs = bt_res
     if config.get('dynamic_ensemble', True):
         fitted_dc, fitted_temp = fit_ensemble_and_temperature(
             dc_probs, xgb_probs, val_labels, default_dc_weight=fallback_dc
@@ -433,9 +455,21 @@ def fit_dynamic_temperature(df, config, target_season='2026-2027', min_val_match
 
     post_loss = float(log_loss(val_labels, cal_probs, labels=[0, 1, 2]))
 
+    meta_dict = None
+    meta_cv_loss = None
+    use_meta = False
+    if config.get('meta_learner', True) and len(dc_matrices) == len(val_labels):
+        meta_X = extract_meta_features(dc_matrices, xgb_probs, elo_diffs)
+        meta_model = StackedMetaLearner().fit(meta_X, val_labels)
+        if meta_model.is_fitted:
+            meta_dict = meta_model.to_dict()
+            meta_cv_loss = meta_model.cv_logloss
+            use_meta = bool(meta_cv_loss is not None and meta_cv_loss <= post_loss + 0.002)
+
     print(
         f"Dynamic Stacking & Calibration ({val_season}, n={len(val_labels)}): "
         f"dc_weight={fitted_dc:.4f}, T={fitted_temp:.4f} | Log-Loss {pre_loss:.4f} -> {post_loss:.4f}"
+        + (f" | Meta-Learner OOF={meta_cv_loss:.4f} (active={use_meta})" if meta_cv_loss is not None else "")
     )
     return {
         'calibration_temp': round(float(fitted_temp), 4),
@@ -443,6 +477,9 @@ def fit_dynamic_temperature(df, config, target_season='2026-2027', min_val_match
         'validation_season': str(val_season),
         'pre_cal_logloss': round(float(pre_loss), 4),
         'post_cal_logloss': round(float(post_loss), 4),
+        'meta_cv_logloss': round(float(meta_cv_loss), 4) if meta_cv_loss is not None else None,
+        'use_meta_learner': use_meta,
+        'meta_learner': meta_dict,
         'n_matches': int(len(val_labels)),
     }
 
@@ -562,10 +599,17 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
     dc_weight = config.get('dc_weight', dc_weight)
     cal_temp = config.get('calibration_temp', 1.0)
     feature_names = xgb_predictor.features
+    meta_model = None
+    if config.get('meta_learner') and config.get('meta_learner_weights'):
+        meta_model = StackedMetaLearner.from_dict(config.get('meta_learner_weights'))
 
     preds_output = []
+    score_matrices_map = {}
 
-    print(f"Running modular stateful Monte Carlo simulations (T={cal_temp:.4f})...")
+    print(
+        f"Running modular stateful Monte Carlo simulations (T={cal_temp:.4f}"
+        + (", StackedMetaLearner=ON)..." if (meta_model and meta_model.is_fitted) else ")...")
+    )
 
     # Loop chronologically through matches
     for idx, row in fixtures_df.iterrows():
@@ -718,11 +762,16 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                 x_1 = np.array([[feat_1[c] for c in feature_names]], dtype=np.float32)
                 xp_1 = xgb_predictor.model.predict_proba(x_1)[0]
                 dc_1 = dc_model.predict_match_probabilities(home, away, max_goals=max_goals)
-                b_1 = blend_predictions(dc_1, {'HomeWin': xp_1[2], 'Draw': xp_1[1], 'AwayWin': xp_1[0]}, dc_weight=dc_weight)
-                p_1 = apply_temperature_scaling(np.array([b_1['AwayWin'], b_1['Draw'], b_1['HomeWin']]), cal_temp)
+                if meta_model is not None and meta_model.is_fitted:
+                    meta_x_1 = extract_meta_features(dc_1['ScoreMatrix'], xp_1, rec_h_elo - rec_a_elo)
+                    p_1 = meta_model.predict_proba(meta_x_1)[0]
+                else:
+                    b_1 = blend_predictions(dc_1, {'HomeWin': xp_1[2], 'Draw': xp_1[1], 'AwayWin': xp_1[0]}, dc_weight=dc_weight)
+                    p_1 = apply_temperature_scaling(np.array([b_1['AwayWin'], b_1['Draw'], b_1['HomeWin']]), cal_temp)
                 mean_a, mean_d, mean_h = float(p_1[0]), float(p_1[1]), float(p_1[2])
 
                 rescaled_mat_1 = rescale_score_matrix(dc_1['ScoreMatrix'], mean_h, mean_d, mean_a)
+                score_matrices_map[(home, away)] = rescaled_mat_1
                 sec_1 = extract_secondary_markets(rescaled_mat_1)
 
                 explain_str = explain_match_prediction(
@@ -731,7 +780,17 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                     squad_values.get(home, 0.0), squad_values.get(away, 0.0),
                     h_avail, a_avail,
                     h_congested, a_congested,
-                    mean_h, mean_d, mean_a
+                    mean_h, mean_d, mean_a,
+                    home_atk_avail=h_atk_avail, home_def_avail=h_def_avail,
+                    away_atk_avail=a_atk_avail, away_def_avail=a_def_avail,
+                    home_finishing_delta=feat_1.get('HomeFinishingDelta'),
+                    away_finishing_delta=feat_1.get('AwayFinishingDelta'),
+                    home_split_xg=feat_1.get('HomeSplitRollingXG'),
+                    away_split_xg=feat_1.get('AwaySplitRollingXG'),
+                    home_ewma_xg=feat_1.get('HomeEWMAXG'),
+                    away_ewma_xg=feat_1.get('AwayEWMAXG'),
+                    home_hfa_mult=dc_model.get_home_advantage(home),
+                    h2h_points=feat_1.get('HomeH2HPoints'),
                 )
                 preds_output.append({
                     'MatchDay': matchday,
@@ -835,14 +894,18 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
         dc_d = score_matrices[:, mask_d].sum(axis=1)
         dc_a = score_matrices[:, mask_a].sum(axis=1)
 
-        blend_probs = np.column_stack([
-            dc_weight * dc_a + (1.0 - dc_weight) * xgb_a,
-            dc_weight * dc_d + (1.0 - dc_weight) * xgb_d,
-            dc_weight * dc_h + (1.0 - dc_weight) * xgb_h,
-        ])
-        blend_probs /= blend_probs.sum(axis=1, keepdims=True)
-        if cal_temp != 1.0:
-            blend_probs = apply_temperature_scaling(blend_probs, cal_temp)
+        if meta_model is not None and meta_model.is_fitted:
+            meta_x_sim = extract_meta_features(score_matrices, xgb_probs, h_elos - a_elos)
+            blend_probs = meta_model.predict_proba(meta_x_sim)
+        else:
+            blend_probs = np.column_stack([
+                dc_weight * dc_a + (1.0 - dc_weight) * xgb_a,
+                dc_weight * dc_d + (1.0 - dc_weight) * xgb_d,
+                dc_weight * dc_h + (1.0 - dc_weight) * xgb_h,
+            ])
+            blend_probs /= blend_probs.sum(axis=1, keepdims=True)
+            if cal_temp != 1.0:
+                blend_probs = apply_temperature_scaling(blend_probs, cal_temp)
 
         blend_a = blend_probs[:, 0]
         blend_d = blend_probs[:, 1]
@@ -913,6 +976,7 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
             mean_a = float(blend_a.mean())
 
             mean_score_matrix = score_matrices.mean(axis=0)
+            score_matrices_map[(home, away)] = mean_score_matrix
             max_idx = np.unravel_index(np.argmax(mean_score_matrix), mean_score_matrix.shape)
             ml_score = f"{max_idx[0]}-{max_idx[1]}"
             sec_sched = extract_secondary_markets(mean_score_matrix)
@@ -923,7 +987,17 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
                 squad_values.get(home, 0.0), squad_values.get(away, 0.0),
                 h_avail, a_avail,
                 h_congested, a_congested,
-                mean_h, mean_d, mean_a
+                mean_h, mean_d, mean_a,
+                home_atk_avail=h_atk_avail, home_def_avail=h_def_avail,
+                away_atk_avail=a_atk_avail, away_def_avail=a_def_avail,
+                home_finishing_delta=float(col_map['HomeFinishingDelta'].mean()) if 'HomeFinishingDelta' in col_map else None,
+                away_finishing_delta=float(col_map['AwayFinishingDelta'].mean()) if 'AwayFinishingDelta' in col_map else None,
+                home_split_xg=float(col_map['HomeSplitRollingXG'].mean()) if 'HomeSplitRollingXG' in col_map else None,
+                away_split_xg=float(col_map['AwaySplitRollingXG'].mean()) if 'AwaySplitRollingXG' in col_map else None,
+                home_ewma_xg=float(col_map['HomeEWMAXG'].mean()) if 'HomeEWMAXG' in col_map else None,
+                away_ewma_xg=float(col_map['AwayEWMAXG'].mean()) if 'AwayEWMAXG' in col_map else None,
+                home_hfa_mult=dc_model.get_home_advantage(home),
+                h2h_points=float(col_map['HomeH2HPoints'].mean()) if 'HomeH2HPoints' in col_map else None,
             )
             preds_output.append({
                 'MatchDay': matchday,
@@ -942,10 +1016,10 @@ def run_season_simulations_v2(fixtures_df, final_elos, df_historical, config, nu
 
     if save_outputs:
         preds_df = pd.DataFrame(preds_output)
-        preds_df = attach_market_value_edges(preds_df)
+        preds_df = attach_market_value_edges(preds_df, score_matrices=score_matrices_map)
         os.makedirs('output', exist_ok=True)
         preds_df.to_csv('output/predictions.csv', index=False)
-        print("Saved v2 predictions (with secondary markets & market edges) to output/predictions.csv")
+        print("Saved v2 predictions (with secondary markets, AH & market edges) to output/predictions.csv")
     
     # Ranks computation
     # sort desc: gf, gd, points
@@ -1028,12 +1102,18 @@ def run_feature_sweeps():
         'decay_phi': DECAY_PHI, 'dc_weight': DC_WEIGHT, 'dc_xg_weight': DC_XG_WEIGHT,
         'calibration_temp': CALIBRATION_TEMP,
         'dynamic_ensemble': True,
+        'meta_learner': False,
         'dynamic_elo': True, 'promoted_handling': True,
         'injuries': True, 'congestion': True, 'bayesian_form': True, 'form_boost': 0.01
     }
-    sweep_cal = fit_dynamic_temperature(df, ensemble_cfg, target_season='2024-2025')
+    sweep_cal = fit_dynamic_temperature(df, {**ensemble_cfg, 'meta_learner': True}, target_season='2024-2025')
     ensemble_cfg['calibration_temp'] = sweep_cal['calibration_temp']
     ensemble_cfg['dc_weight'] = sweep_cal['dc_weight']
+
+    meta_cfg = ensemble_cfg.copy()
+    if sweep_cal.get('meta_learner'):
+        meta_cfg['meta_learner'] = True
+        meta_cfg['meta_learner_weights'] = sweep_cal['meta_learner']
 
     # Configurations to evaluate
     configs = {
@@ -1072,7 +1152,8 @@ def run_feature_sweeps():
             'dynamic_elo': False, 'promoted_handling': False,
             'injuries': False, 'congestion': False, 'bayesian_form': True, 'form_boost': 0.01
         },
-        '8. Upgraded Calibrated Ensemble (All ON)': ensemble_cfg
+        '8. Upgraded Calibrated Ensemble (All ON)': ensemble_cfg,
+        '9. Stacked Logistic Meta-Learner ON': meta_cfg,
     }
     
     report_rows = []
@@ -1109,7 +1190,7 @@ def run_feature_sweeps():
     market_acc = accuracy_score(ensemble_labels, np.argmax(market_eval['market_probs'], axis=1))
     
     report_rows.append({
-        'Configuration': '9. Betting Market Implied Odds',
+        'Configuration': '10. Betting Market Implied Odds',
         'Log-Loss': round(market_eval['market_loss'], 4),
         'Brier Score': round(market_eval['market_brier'], 4),
         'Accuracy': f"{market_acc*100:.2f}%"
@@ -1198,6 +1279,10 @@ def run_v2_pipeline(run_sweeps=True):
         v2_config['calibration_temp'] = cal_info['calibration_temp']
         if v2_config.get('dynamic_ensemble', True) and 'dc_weight' in cal_info:
             v2_config['dc_weight'] = cal_info['dc_weight']
+        if v2_config.get('meta_learner', True) and cal_info.get('use_meta_learner') and cal_info.get('meta_learner'):
+            v2_config['meta_learner_weights'] = cal_info['meta_learner']
+        else:
+            v2_config['meta_learner_weights'] = None
         os.makedirs(os.path.dirname(CALIBRATION_PARAMS_PATH), exist_ok=True)
         with open(CALIBRATION_PARAMS_PATH, 'w', encoding='utf-8') as f:
             json.dump({**cal_info, 'target_season': target_season}, f, indent=2)

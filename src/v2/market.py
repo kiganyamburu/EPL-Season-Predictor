@@ -181,25 +181,46 @@ def _load_odds_lookup(upcoming_odds_path='data/raw/upcoming_odds.csv', hist_e0_p
     return odds_map
 
 
+def _poisson_matrix_fallback(exp_h, exp_a, max_goals=10):
+    """Build independent Poisson bivariate matrix when ScoreMatrix is not supplied."""
+    from scipy.special import gammaln
+    lh = max(1e-6, float(exp_h))
+    la = max(1e-6, float(exp_a))
+    g = np.arange(max_goals + 1, dtype=float)
+    lf = gammaln(g + 1.0)
+    ph = np.exp(-lh + g * np.log(lh) - lf)
+    pa = np.exp(-la + g * np.log(la) - lf)
+    mat = ph[:, None] * pa[None, :]
+    return mat / mat.sum()
+
+
 def attach_market_value_edges(
     preds_df,
     upcoming_odds_path='data/raw/upcoming_odds.csv',
     hist_e0_path='data/raw/historical/E0_2627.csv',
     min_ev_threshold=2.0,
+    score_matrices=None,
 ):
     """
     Enrich predictions DataFrame with model Implied Fair Odds, de-vigged bookmaker implied
-    probabilities, best available decimal odds, model-vs-market edge (%), disagreement flag,
-    and best +EV pick.
+    probabilities (1X2, Over/Under 2.5, Asian Handicap AHh, and optional BTTS), best
+    available decimal odds, model-vs-market edge (%), disagreement flag, and best +EV pick.
     """
+    from src.models import compute_asian_handicap_probs
+
     out = preds_df.copy()
     odds_map = _load_odds_lookup(upcoming_odds_path, hist_e0_path)
 
     cols_out = {
         'FairOddsH': [], 'FairOddsD': [], 'FairOddsA': [], 'FairOddsO25': [],
+        'MarketAHLine': [], 'HomeAHWin%': [], 'AwayAHWin%': [],
+        'FairOddsAHH': [], 'FairOddsAHA': [],
         'MarketHomeWin%': [], 'MarketDraw%': [], 'MarketAwayWin%': [], 'MarketOver2.5%': [],
+        'MarketAHHome%': [], 'MarketAHAway%': [], 'MarketBTTS%': [],
         'BestOddsH': [], 'BestOddsD': [], 'BestOddsA': [], 'BestOddsO25': [],
+        'BestOddsAHH': [], 'BestOddsAHA': [], 'BestOddsBTTS': [],
         'EdgeHome%': [], 'EdgeDraw%': [], 'EdgeAway%': [], 'EdgeOver2.5%': [],
+        'EdgeAHH%': [], 'EdgeAHA%': [], 'EdgeBTTS%': [],
         'MarketDisagreement%': [], 'DisagreementFlag': [],
         'BestValuePick': [], 'BestValueEV%': [],
     }
@@ -209,6 +230,7 @@ def attach_market_value_edges(
         mod_d = float(row['Draw%'])
         mod_a = float(row['AwayWin%'])
         mod_o25 = float(row['Over2.5%']) if ('Over2.5%' in row and pd.notna(row['Over2.5%'])) else np.nan
+        mod_btts = float(row['BTTS%']) if ('BTTS%' in row and pd.notna(row['BTTS%'])) else np.nan
 
         cols_out['FairOddsH'].append(round(100.0 / max(0.5, mod_h), 2))
         cols_out['FairOddsD'].append(round(100.0 / max(0.5, mod_d), 2))
@@ -218,7 +240,7 @@ def attach_market_value_edges(
         orow = odds_map.get((row['HomeTeam'], row['AwayTeam']))
         if orow is None:
             for k in cols_out:
-                if k.startswith('FairOdds'):
+                if k in ('FairOddsH', 'FairOddsD', 'FairOddsA', 'FairOddsO25'):
                     continue
                 cols_out[k].append(None if k in ('BestValuePick', 'DisagreementFlag') else np.nan)
             continue
@@ -243,10 +265,48 @@ def attach_market_value_edges(
         mo25_pct = round(mo25_p * 100.0, 2) if mo25_p is not None else np.nan
         best_o25 = _pick_first_valid(orow, ['Max>2.5', 'B365>2.5', 'Avg>2.5'])
 
+        # Asian Handicap parsing (from ScoreMatrix or ExpGoals fallback)
+        ah_line = float(orow['AHh']) if ('AHh' in orow and pd.notna(orow['AHh'])) else np.nan
+        ahh_imp = _pick_first_valid(orow, ['AvgAHH', 'B365AHH', 'BFEAHH', 'PAHH'])
+        aha_imp = _pick_first_valid(orow, ['AvgAHA', 'B365AHA', 'BFEAHA', 'PAHA'])
+        best_ahh = _pick_first_valid(orow, ['MaxAHH', 'B365AHH', 'AvgAHH'])
+        best_aha = _pick_first_valid(orow, ['MaxAHA', 'B365AHA', 'AvgAHA'])
+
+        smat = score_matrices.get((row['HomeTeam'], row['AwayTeam'])) if score_matrices else None
+        if smat is None and 'ExpHomeGoals' in row and pd.notna(row['ExpHomeGoals']) and pd.notna(row.get('ExpAwayGoals')):
+            smat = _poisson_matrix_fallback(row['ExpHomeGoals'], row['ExpAwayGoals'])
+
+        if pd.notna(ah_line) and smat is not None:
+            ah_info = compute_asian_handicap_probs(smat, ah_line)
+            mod_ahh = ah_info['HomeAHWin%']
+            mod_aha = ah_info['AwayAHWin%']
+            fair_ahh = ah_info['FairOddsAHH']
+            fair_aha = ah_info['FairOddsAHA']
+            eff_win_h = ah_info['HomeAHEffWin']
+            eff_win_a = ah_info['AwayAHEffWin']
+            eff_push = ah_info['PushAHEff']
+        else:
+            mod_ahh = mod_aha = fair_ahh = fair_aha = np.nan
+            eff_win_h = eff_win_a = eff_push = np.nan
+
+        mah_h_p, mah_a_p = de_vig_two_way(ahh_imp, aha_imp)
+        mah_h_pct = round(mah_h_p * 100.0, 2) if mah_h_p is not None else np.nan
+        mah_a_pct = round(mah_a_p * 100.0, 2) if mah_a_p is not None else np.nan
+
+        # Optional BTTS two-way odds (when provided by external feed)
+        btts_y_imp = _pick_first_valid(orow, ['AvgBTTSYes', 'MaxBTTSYes'])
+        btts_n_imp = _pick_first_valid(orow, ['AvgBTTSNo', 'MaxBTTSNo'])
+        mbtts_p, _ = de_vig_two_way(btts_y_imp, btts_n_imp)
+        mbtts_pct = round(mbtts_p * 100.0, 2) if mbtts_p is not None else np.nan
+        best_btts = _pick_first_valid(orow, ['MaxBTTSYes', 'AvgBTTSYes'])
+
         edge_h = round(mod_h - mh_pct, 2) if pd.notna(mh_pct) else np.nan
         edge_d = round(mod_d - md_pct, 2) if pd.notna(md_pct) else np.nan
         edge_a = round(mod_a - ma_pct, 2) if pd.notna(ma_pct) else np.nan
         edge_o25 = round(mod_o25 - mo25_pct, 2) if (pd.notna(mod_o25) and pd.notna(mo25_pct)) else np.nan
+        edge_ahh = round(mod_ahh - mah_h_pct, 2) if (pd.notna(mod_ahh) and pd.notna(mah_h_pct)) else np.nan
+        edge_aha = round(mod_aha - mah_a_pct, 2) if (pd.notna(mod_aha) and pd.notna(mah_a_pct)) else np.nan
+        edge_btts = round(mod_btts - mbtts_pct, 2) if (pd.notna(mod_btts) and pd.notna(mbtts_pct)) else np.nan
 
         if pd.notna(edge_h) and pd.notna(edge_d) and pd.notna(edge_a):
             max_disagree = round(max(abs(edge_h), abs(edge_d), abs(edge_a)), 2)
@@ -261,10 +321,19 @@ def attach_market_value_edges(
             ("Draw", mod_d, best_d),
             (f"{row['AwayTeam']} Win", mod_a, best_a),
             ("Over 2.5 Goals", mod_o25, best_o25),
+            ("BTTS Yes", mod_btts, best_btts),
         ):
             if pd.notna(mod_p) and pd.notna(b_odds) and b_odds > 1.0:
                 ev_pct = ((mod_p / 100.0) * float(b_odds) - 1.0) * 100.0
                 candidates.append((ev_pct, f"{label} @ {b_odds:.2f} (+{ev_pct:.1f}% EV)"))
+
+        if pd.notna(ah_line) and pd.notna(eff_win_h) and pd.notna(eff_push):
+            if pd.notna(best_ahh) and best_ahh > 1.0:
+                ev_ahh = (eff_win_h * float(best_ahh) + eff_push - 1.0) * 100.0
+                candidates.append((ev_ahh, f"{row['HomeTeam']} AH {ah_line:+.2g} @ {best_ahh:.2f} (+{ev_ahh:.1f}% EV)"))
+            if pd.notna(best_aha) and best_aha > 1.0:
+                ev_aha = (eff_win_a * float(best_aha) + eff_push - 1.0) * 100.0
+                candidates.append((ev_aha, f"{row['AwayTeam']} AH {-ah_line:+.2g} @ {best_aha:.2f} (+{ev_aha:.1f}% EV)"))
 
         if candidates:
             best_ev, best_str = max(candidates, key=lambda x: x[0])
@@ -274,18 +343,32 @@ def attach_market_value_edges(
             cols_out['BestValueEV%'].append(np.nan)
             cols_out['BestValuePick'].append(None)
 
+        cols_out['MarketAHLine'].append(round(ah_line, 2) if pd.notna(ah_line) else np.nan)
+        cols_out['HomeAHWin%'].append(mod_ahh)
+        cols_out['AwayAHWin%'].append(mod_aha)
+        cols_out['FairOddsAHH'].append(fair_ahh)
+        cols_out['FairOddsAHA'].append(fair_aha)
         cols_out['MarketHomeWin%'].append(mh_pct)
         cols_out['MarketDraw%'].append(md_pct)
         cols_out['MarketAwayWin%'].append(ma_pct)
         cols_out['MarketOver2.5%'].append(mo25_pct)
+        cols_out['MarketAHHome%'].append(mah_h_pct)
+        cols_out['MarketAHAway%'].append(mah_a_pct)
+        cols_out['MarketBTTS%'].append(mbtts_pct)
         cols_out['BestOddsH'].append(round(best_h, 2) if pd.notna(best_h) else np.nan)
         cols_out['BestOddsD'].append(round(best_d, 2) if pd.notna(best_d) else np.nan)
         cols_out['BestOddsA'].append(round(best_a, 2) if pd.notna(best_a) else np.nan)
         cols_out['BestOddsO25'].append(round(best_o25, 2) if pd.notna(best_o25) else np.nan)
+        cols_out['BestOddsAHH'].append(round(best_ahh, 2) if pd.notna(best_ahh) else np.nan)
+        cols_out['BestOddsAHA'].append(round(best_aha, 2) if pd.notna(best_aha) else np.nan)
+        cols_out['BestOddsBTTS'].append(round(best_btts, 2) if pd.notna(best_btts) else np.nan)
         cols_out['EdgeHome%'].append(edge_h)
         cols_out['EdgeDraw%'].append(edge_d)
         cols_out['EdgeAway%'].append(edge_a)
         cols_out['EdgeOver2.5%'].append(edge_o25)
+        cols_out['EdgeAHH%'].append(edge_ahh)
+        cols_out['EdgeAHA%'].append(edge_aha)
+        cols_out['EdgeBTTS%'].append(edge_btts)
         cols_out['MarketDisagreement%'].append(max_disagree)
         cols_out['DisagreementFlag'].append(flag)
 

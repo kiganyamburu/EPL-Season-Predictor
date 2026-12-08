@@ -4,13 +4,13 @@
 [![Streamlit](https://img.shields.io/badge/Streamlit-1.40+-FF4B4B.svg?logo=streamlit&logoColor=white)](https://streamlit.io/)
 [![XGBoost](https://img.shields.io/badge/XGBoost-1.7+-EB5424.svg?logo=xgboost&logoColor=white)](https://xgboost.readthedocs.io/)
 [![SciPy](https://img.shields.io/badge/SciPy-1.10+-8CAAE6.svg?logo=scipy&logoColor=white)](https://scipy.org/)
-[![Pytest](https://img.shields.io/badge/Tests-32%20Passed-brightgreen.svg?logo=pytest&logoColor=white)](https://pytest.org/)
+[![Pytest](https://img.shields.io/badge/Tests-40%20Passed-brightgreen.svg?logo=pytest&logoColor=white)](https://pytest.org/)
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-A production-grade sports analytics and probabilistic forecasting system for the **2026/27 English Premier League (EPL)** season. Combining a time-discounted bivariate Dixon-Coles Poisson model blended with Expected Goals (xG), a gradient-boosted XGBoost classifier engineered with 13 match-level signals, dynamic out-of-sample temperature calibration, and a 10,000-iteration state-aware Monte Carlo simulation engine.
+A production-grade sports analytics and probabilistic forecasting system for the **2026/27 English Premier League (EPL)** season. Combining a time-discounted bivariate Dixon-Coles Poisson model blended with Expected Goals (xG) and club-specific home advantage, a gradient-boosted XGBoost classifier engineered with venue-split EWMA form, finishing regression, H2H, discipline, and positional injury splits, dynamic out-of-sample ensemble/meta-learner calibration, Asian Handicap & secondary market EV scanning, and a 10,000-iteration state-aware Monte Carlo simulation engine.
 
-Delivered alongside an interactive 8-tab Streamlit dashboard, automated data ingestion pipelines (Fantasy Premier League API + `football-data.co.uk`), and scheduled CI/CD automation.
+Delivered alongside an interactive 10-tab Streamlit dashboard (including Fixture Difficulty Rating matrix, Club Deep-Dive profile, FPL Projections Assistant, and Calibration/Upsets analytics), automated data ingestion pipelines (Fantasy Premier League API + `football-data.co.uk`), weekly matchweek digest alerts, and scheduled CI/CD automation.
 
 ---
 
@@ -257,18 +257,20 @@ Launch the web app locally with:
 streamlit run app.py
 ```
 
-The application provides an 8-tab analytical workspace:
+The application provides a 10-tab analytical workspace:
 
 | Tab | Name | Capabilities & Features |
 |:---:|:---|:---|
-| **1** | **Standings (Live & Projected)** | Toggle between Projected Table, Actual Live Standings, and Live vs. Projected Delta. Glassmorphic KPI cards for Title, Top 4, and Relegation lines. |
+| **1** | **Standings (Live & Projected)** | Toggle between Projected Table, Actual Live Standings, and Live vs. Projected Delta, with one-click CSV export and glassmorphic Title/Top 4/Relegation KPI cards. |
 | **2** | **Standing Distributions** | Interactive violin and box plots showing point distributions and 1st–20th position probabilities across 10,000 simulations. |
-| **3** | **Match Predictions** | Fixture explorer for all 380 matches. Filter by Gameweek or Club. Displays calibrated 1X2 probabilities, fair decimal odds, and contextual factor tooltips. |
-| **4** | **Head-to-Head Simulator** | Custom matchup analyzer. Generates a 6x6 bivariate Poisson scoreline probability heatmap and win/draw/loss distributions for any two clubs. |
-| **5** | **Squad Transfers & Signings** | Summer 2026/27 transfer expenditure analysis, net spend rankings, and squad market valuation percentiles. |
-| **6** | **Narrative Insights** | Natural language matchday analysis, highlighting title race pressure, over/under-performing teams, and relegation scrap dynamics. |
-| **7** | **Model Calibration & Accuracy** | Empirical reliability curves, Brier score tracking, log-loss monitoring, and out-of-sample temperature calibration verification. |
-| **8** | **What-If Sandbox** | Interactive counterfactual sandbox. Adjust managerial appointments ("new manager bounce"), injury crises, European fatigue, and Dixon-Coles vs XGBoost blend weights with real-time re-simulation. |
+| **3** | **Match Predictions** | Fixture explorer for all 380 matches with filtered CSV export, `Over/Under 2.5%`, `BTTS%`, Clean Sheet %, Asian Handicap (`AHh`) fair odds, `+EV` Market Value Scanner, and rich driver explanations. |
+| **4** | **Club Profile & FDR** | 20-club Fixture Difficulty Rating (FDR) matrix over upcoming Gameweeks plus club deep-dive (Elo trajectory, 10-match rolling `xG` vs `xGA`, active injuries, and Top 4 / survival PPG targets). |
+| **5** | **Head-to-Head Simulator** | Custom matchup analyzer. Generates a 6x6 bivariate Poisson scoreline probability heatmap and win/draw/loss distributions for any two clubs. |
+| **6** | **FPL Assistant** | Syncs FPL `bootstrap-static` player xGI/minutes shares with team `ExpGoals` and Clean Sheet % to rank next-Gameweek `Proj_xPts`, captaincy picks, and `<10%` TSB differentials. |
+| **7** | **Squad Transfers & Signings** | Summer 2026/27 transfer expenditure analysis, net spend rankings, and squad market valuation percentiles. |
+| **8** | **Narrative Insights** | Natural language matchday analysis, highlighting title race pressure, over/under-performing teams, and relegation scrap dynamics. |
+| **9** | **Model Calibration & Accuracy** | Empirical reliability curves, Brier/log-loss tracking, `TitleWin%`/`Top4%`/`Relegated%` trajectories, Biggest Upsets vs. Model feed, and Per-Club Predictability Leaderboard. |
+| **10** | **What-If Sandbox** | Interactive counterfactual sandbox. Adjust positional injuries (`Forward`/`Midfielder`/`Defender`/`Goalkeeper`), managerial appointments, and run real-time Monte Carlo re-simulations. |
 
 ---
 
@@ -305,31 +307,35 @@ EPL-Season-Predictor/
 │   ├── predictions.csv                # Calibrated 1X2 match probabilities for all 380 games
 │   ├── predictions_history.csv        # Historical match predictions archive
 │   └── standings_history.csv          # Weekly league table snapshot history
+│   └── weekly_digest.md               # Automated weekly probability movers & value spotlight
 ├── scripts/
+│   ├── generate_weekly_digest.py      # Weekly Markdown & optional Discord webhook digest
 │   ├── register_weekly_task.ps1       # Windows Task Scheduler registration script
 │   ├── run_weekly_job.ps1             # Local automation runner script
-│   └── weekly_refresh.py              # Live FPL data sync, pipeline execution, and snapshot tool
+│   └── weekly_refresh.py              # Live FPL/odds data sync, pipeline execution, and snapshot tool
 ├── src/
 │   ├── v2/
 │   │   ├── bayesian_form.py           # Autoregressive form-boosting and mean-reversion
-│   │   ├── calibration.py             # Temperature scaling and Brier score evaluation
+│   │   ├── calibration.py             # Temperature scaling, trajectories, upsets & club leaderboard
 │   │   ├── config.py                  # Global hyperparameters, paths, and model toggles
 │   │   ├── congestion.py              # Rest day calculations and European fixture fatigue
 │   │   ├── elo_dynamic.py             # In-season dynamic Elo mathematics
 │   │   ├── explain.py                 # Natural language narrative generation
-│   │   ├── injuries.py                # Squad availability and xG injury scaling
-│   │   ├── market.py                  # Betting market benchmark parser & de-vigging
+│   │   ├── fpl_assistant.py           # FDR calendar matrix & next-GW FPL xPts projections
+│   │   ├── injuries.py                # Positional attack/defense injury xG scaling
+│   │   ├── market.py                  # 1X2, Over/Under 2.5 & Asian Handicap odds de-vigging & +EV finder
 │   │   └── promoted.py                # Promoted team transition blending
-│   ├── data_collection.py             # Data scrapers, FPL API client, and schedule parsers
-│   ├── feature_engineering.py         # Dynamic Elo, rolling stats, SOT, cards, and tenures
-│   ├── models.py                      # Dixon-Coles Poisson & XGBoost Predictor classes
+│   ├── data_collection.py             # Data scrapers, FPL API client, odds sync & schedule parsers
+│   ├── feature_engineering.py         # Dynamic Elo, venue splits, EWMA, finishing deltas, H2H, SOT & cards
+│   ├── models.py                      # Dixon-Coles Poisson (team HFA), XGBoost & StackedMetaLearner
 │   ├── pipeline.py                    # Legacy v1 baseline pipeline
 │   ├── pipeline_v2.py                 # Orchestration pipeline for v2 training & simulation
-│   └── simulation.py                  # State-aware 10,000-run Monte Carlo simulation engine
+│   ├── simulation.py                  # Legacy v1 vectorized Monte Carlo simulation engine
+│   └── simulation_state.py            # Vectorized in-simulation rolling, EWMA, split & H2H state tracker
 ├── tests/
 │   ├── test_data_integrity.py         # Validates files, schema types, ranges, and consistency
-│   └── test_features_and_models.py    # Unit tests for Dixon-Coles, XGBoost, and temperature scaling
-├── app.py                             # Interactive 8-tab Streamlit dashboard
+│   └── test_features_and_models.py    # Unit tests for Dixon-Coles, XGBoost, meta-learner, AH & calibration
+├── app.py                             # Interactive 10-tab Streamlit dashboard
 ├── requirements.txt                   # Production Python package dependencies
 └── README.md                          # Comprehensive system documentation
 ```
@@ -414,7 +420,7 @@ python scripts/weekly_refresh.py --gameweek 12
 
 ### Running the Test Suite
 
-The repository includes a comprehensive 32-test unit and regression suite:
+The repository includes a comprehensive 40-test unit and regression suite:
 
 ```bash
 # Run all tests

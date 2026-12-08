@@ -3,7 +3,10 @@ import pandas as pd
 from scipy.optimize import minimize
 from scipy.stats import poisson
 import xgboost as xgb
-from sklearn.preprocessing import LabelEncoder
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import log_loss
+from sklearn.model_selection import StratifiedKFold
+from sklearn.preprocessing import LabelEncoder, StandardScaler
 
 # ==============================================================================
 # 1. DIXON-COLES POISSON MODEL IMPLEMENTATION
@@ -210,14 +213,20 @@ class DixonColesModel:
             self.home_advantage = 1.25
             self.rho = 0.0
 
+    def get_home_advantage(self, home_team):
+        """Return effective Dixon-Coles home scoring multiplier for a specific club."""
+        h_idx = self.team_indices.get(home_team)
+        hfa_mult = float(self.home_advantage)
+        if h_idx is not None and self.team_hfa_offsets is not None and h_idx < len(self.team_hfa_offsets):
+            hfa_mult *= float(np.exp(self.team_hfa_offsets[h_idx]))
+        return hfa_mult
+
     def get_match_rates(self, home_team, away_team):
         """Return expected home/away goal rates incorporating team-specific HFA offset."""
         h_idx = self.team_indices.get(home_team)
         a_idx = self.team_indices.get(away_team)
         if h_idx is not None and a_idx is not None:
-            hfa_mult = self.home_advantage
-            if self.team_hfa_offsets is not None and h_idx < len(self.team_hfa_offsets):
-                hfa_mult *= float(np.exp(self.team_hfa_offsets[h_idx]))
+            hfa_mult = self.get_home_advantage(home_team)
             lmbda = float(self.attack_params[h_idx] * self.defense_params[a_idx] * hfa_mult)
             mu = float(self.attack_params[a_idx] * self.defense_params[h_idx])
         else:
@@ -500,3 +509,195 @@ def extract_secondary_markets(score_matrix):
         'ExpHomeGoals': round(exp_h, 2),
         'ExpAwayGoals': round(exp_a, 2),
     }
+
+
+def _single_ah_split(ah_line):
+    """Split quarter-line Asian Handicap (e.g. -0.25, -0.75) into two 0.5-spaced lines."""
+    scaled = round(float(ah_line) * 4.0)
+    if scaled % 2 != 0:
+        return [(ah_line - 0.25, 0.5), (ah_line + 0.25, 0.5)]
+    return [(float(ah_line), 1.0)]
+
+
+def compute_asian_handicap_probs(score_matrix, ah_line):
+    """
+    Compute exact Asian Handicap payout expectations & fair two-way odds
+    from a bivariate (M+1, M+1) score probability matrix (rows=home, cols=away)
+    for home handicap `ah_line` (supporting whole, half, and quarter lines).
+    """
+    mat = np.asarray(score_matrix, dtype=float)
+    total = float(mat.sum())
+    if total > 0:
+        mat = mat / total
+    m = mat.shape[0]
+    goals = np.arange(m, dtype=float)
+    goal_diff = goals[:, None] - goals[None, :]
+
+    home_eff = 0.0
+    away_eff = 0.0
+    push_prob = 0.0
+
+    for line, weight in _single_ah_split(float(ah_line)):
+        adj_diff = goal_diff + line
+        p_win = float(mat[adj_diff > 1e-9].sum())
+        p_push = float(mat[np.abs(adj_diff) <= 1e-9].sum())
+        p_loss = float(mat[adj_diff < -1e-9].sum())
+        home_eff += weight * p_win
+        away_eff += weight * p_loss
+        push_prob += weight * p_push
+
+    denom = home_eff + away_eff
+    if denom > 1e-12:
+        cond_home = home_eff / denom
+        cond_away = away_eff / denom
+    else:
+        cond_home = cond_away = 0.5
+
+    return {
+        'HomeAHWin%': round(cond_home * 100.0, 2),
+        'AwayAHWin%': round(cond_away * 100.0, 2),
+        'PushAH%': round(push_prob * 100.0, 2),
+        'HomeAHEffWin': home_eff,
+        'AwayAHEffWin': away_eff,
+        'PushAHEff': push_prob,
+        'FairOddsAHH': round(1.0 / max(0.005, cond_home), 2),
+        'FairOddsAHA': round(1.0 / max(0.005, cond_away), 2),
+    }
+
+
+def extract_meta_features(score_matrices, xgb_probs, elo_diffs=0.0):
+    """
+    Build (N, 12) meta-feature array combining Dixon-Coles ScoreMatrix summaries,
+    XGBoost class probabilities, and scaled Elo difference for stacked ensembling.
+    Works for a single match or a vectorized batch of N simulations/matches.
+    """
+    mats = np.asarray(score_matrices, dtype=float)
+    x_arr = np.asarray(xgb_probs, dtype=float)
+    if mats.ndim == 2:
+        mats = mats[None, :, :]
+    if x_arr.ndim == 1:
+        x_arr = x_arr[None, :]
+
+    n = mats.shape[0]
+    m = mats.shape[1]
+    goals = np.arange(m, dtype=float)
+    x_c, y_c = np.meshgrid(np.arange(m), np.arange(m), indexing='ij')
+
+    tot = mats.sum(axis=(1, 2), keepdims=True)
+    mats = np.where(tot > 0, mats / np.where(tot > 0, tot, 1.0), 1.0 / (m * m))
+
+    dc_h = mats[:, x_c > y_c].sum(axis=1)
+    dc_d = mats[:, x_c == y_c].sum(axis=1)
+    dc_a = mats[:, x_c < y_c].sum(axis=1)
+
+    exp_h = np.einsum('nij,i->n', mats, goals)
+    exp_a = np.einsum('nij,j->n', mats, goals)
+    p_00 = mats[:, 0, 0]
+    goal_sums = x_c + y_c
+    over_25 = mats[:, goal_sums >= 3].sum(axis=1)
+    btts = mats[:, 1:, 1:].sum(axis=(1, 2)) if m > 1 else np.zeros(n)
+
+    elo_arr = np.broadcast_to(np.asarray(elo_diffs, dtype=float), (n,)) / 400.0
+
+    return np.column_stack([
+        dc_a, dc_d, dc_h,
+        x_arr[:, 0], x_arr[:, 1], x_arr[:, 2],
+        exp_h, exp_a, p_00, over_25, btts, elo_arr,
+    ])
+
+
+class StackedMetaLearner:
+    """
+    L2-regularized multinomial logistic meta-learner over Dixon-Coles ScoreMatrix
+    features and XGBoost probabilities, with JSON-serializable weights for fast
+    vectorized Monte Carlo inference.
+    """
+
+    def __init__(self, c_grid=(0.02, 0.05, 0.1, 0.25, 0.5, 1.0)):
+        self.c_grid = tuple(c_grid)
+        self.best_c = None
+        self.cv_logloss = None
+        self.mean_ = None
+        self.scale_ = None
+        self.coef_ = None
+        self.intercept_ = None
+
+    @property
+    def is_fitted(self):
+        return self.coef_ is not None and self.intercept_ is not None
+
+    def fit(self, meta_X, true_labels, n_splits=5):
+        X = np.asarray(meta_X, dtype=float)
+        y = np.asarray(true_labels, dtype=int)
+        if len(y) < 30 or len(np.unique(y)) < 3:
+            return self
+
+        skf = StratifiedKFold(n_splits=min(n_splits, int(np.min(np.bincount(y)))), shuffle=True, random_state=42)
+        best_c = self.c_grid[0]
+        best_cv_loss = float('inf')
+
+        for c_val in self.c_grid:
+            oof_probs = np.zeros((len(y), 3), dtype=float)
+            for tr_idx, va_idx in skf.split(X, y):
+                scaler = StandardScaler()
+                X_tr = scaler.fit_transform(X[tr_idx])
+                X_va = scaler.transform(X[va_idx])
+                clf = LogisticRegression(C=float(c_val), max_iter=1000, random_state=42)
+                clf.fit(X_tr, y[tr_idx])
+                oof_probs[va_idx] = clf.predict_proba(X_va)
+            cv_loss = float(log_loss(y, oof_probs, labels=[0, 1, 2]))
+            if cv_loss < best_cv_loss:
+                best_cv_loss = cv_loss
+                best_c = float(c_val)
+
+        final_scaler = StandardScaler()
+        X_scaled = final_scaler.fit_transform(X)
+        final_clf = LogisticRegression(C=best_c, max_iter=1000, random_state=42)
+        final_clf.fit(X_scaled, y)
+
+        self.best_c = best_c
+        self.cv_logloss = best_cv_loss
+        self.mean_ = final_scaler.mean_.astype(float)
+        self.scale_ = np.where(final_scaler.scale_ > 1e-12, final_scaler.scale_, 1.0).astype(float)
+        self.coef_ = final_clf.coef_.astype(float)
+        self.intercept_ = final_clf.intercept_.astype(float)
+        return self
+
+    def predict_proba(self, meta_X):
+        if not self.is_fitted:
+            raise ValueError("StackedMetaLearner is not fitted yet.")
+        X = np.asarray(meta_X, dtype=float)
+        single = X.ndim == 1
+        if single:
+            X = X[None, :]
+        X_std = (X - self.mean_[None, :]) / self.scale_[None, :]
+        logits = X_std @ self.coef_.T + self.intercept_[None, :]
+        logits -= np.max(logits, axis=1, keepdims=True)
+        probs = np.exp(logits)
+        probs /= np.sum(probs, axis=1, keepdims=True)
+        return probs[0] if single else probs
+
+    def to_dict(self):
+        if not self.is_fitted:
+            return None
+        return {
+            'best_c': float(self.best_c),
+            'cv_logloss': round(float(self.cv_logloss), 6) if self.cv_logloss is not None else None,
+            'mean': [float(v) for v in self.mean_],
+            'scale': [float(v) for v in self.scale_],
+            'coef': [[float(v) for v in row] for row in self.coef_],
+            'intercept': [float(v) for v in self.intercept_],
+        }
+
+    @classmethod
+    def from_dict(cls, payload):
+        if not payload or not isinstance(payload, dict) or 'coef' not in payload:
+            return None
+        obj = cls()
+        obj.best_c = payload.get('best_c')
+        obj.cv_logloss = payload.get('cv_logloss')
+        obj.mean_ = np.asarray(payload['mean'], dtype=float)
+        obj.scale_ = np.asarray(payload['scale'], dtype=float)
+        obj.coef_ = np.asarray(payload['coef'], dtype=float)
+        obj.intercept_ = np.asarray(payload['intercept'], dtype=float)
+        return obj

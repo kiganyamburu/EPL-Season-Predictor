@@ -1,10 +1,11 @@
 Configuration,Log-Loss,Brier Score,Accuracy
-1. Baseline (v1 Model),1.0395,0.2083,46.58%
-2. Time-weighted Decay (phi=0.0012),1.0232,0.2045,49.74%
-3. Dynamic Elo Updates ON,1.021,0.204,51.32%
-4. Promoted Handling ON,1.0381,0.208,46.32%
-5. Injury Adjustments ON,1.0387,0.2081,46.84%
-6. Rest Fatigue/Congestion ON,1.0379,0.208,47.11%
-7. Stateful Form Correlation ON,1.0375,0.2078,47.11%
-8. Upgraded Calibrated Ensemble (All ON),1.0105,0.2011,53.16%
-9. Betting Market Implied Odds,0.9708,0.1929,54.21%
+1. Baseline (v1 Model),1.0367,0.2077,46.58%
+2. Time-weighted Decay (phi=0.0012),1.0205,0.204,49.21%
+3. Dynamic Elo Updates ON,1.0179,0.2035,52.11%
+4. Promoted Handling ON,1.0369,0.2078,46.32%
+5. Injury Adjustments ON,1.0379,0.208,46.84%
+6. Rest Fatigue/Congestion ON,1.038,0.208,46.58%
+7. Stateful Form Correlation ON,1.0347,0.2073,46.58%
+8. Upgraded Calibrated Ensemble (All ON),1.0067,0.2004,54.47%
+9. Stacked Logistic Meta-Learner ON,0.998,0.1985,53.68%
+10. Betting Market Implied Odds,0.9706,0.193,54.21%

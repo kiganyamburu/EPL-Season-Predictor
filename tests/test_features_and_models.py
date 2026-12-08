@@ -534,6 +534,125 @@ def test_fdr_matrix_fpl_assistant_and_calibration_leaderboard(tmp_path):
     assert board[board["Team"] == "Chelsea"]["Accuracy"].iloc[0] == pytest.approx(0.0)
 
 
+def test_stacked_meta_learner_fit_predict_and_roundtrip():
+    from src.models import StackedMetaLearner, extract_meta_features
+
+    rng = np.random.default_rng(7)
+    n = 120
+    mats = np.full((n, 11, 11), 1.0 / 121.0)
+    xgb_p = np.zeros((n, 3))
+    elo_d = np.zeros(n)
+    labels = np.array([i % 3 for i in range(n)])
+    for i, lbl in enumerate(labels):
+        if lbl == 2:
+            mats[i, 2, 0] += 0.35
+            xgb_p[i] = [0.15, 0.25, 0.60]
+            elo_d[i] = 180.0
+        elif lbl == 0:
+            mats[i, 0, 2] += 0.35
+            xgb_p[i] = [0.60, 0.25, 0.15]
+            elo_d[i] = -180.0
+        else:
+            mats[i, 1, 1] += 0.35
+            xgb_p[i] = [0.25, 0.50, 0.25]
+            elo_d[i] = 0.0
+        mats[i] /= mats[i].sum()
+        xgb_p[i] += rng.uniform(0.0, 0.03, size=3)
+        xgb_p[i] /= xgb_p[i].sum()
+
+    meta_X = extract_meta_features(mats, xgb_p, elo_d)
+    assert meta_X.shape == (n, 12)
+
+    meta = StackedMetaLearner().fit(meta_X, labels)
+    assert meta.is_fitted
+    assert meta.cv_logloss is not None and meta.cv_logloss < 1.0
+
+    probs = meta.predict_proba(meta_X)
+    assert probs.shape == (n, 3)
+    assert np.allclose(probs.sum(axis=1), 1.0)
+
+    payload = meta.to_dict()
+    reloaded = StackedMetaLearner.from_dict(payload)
+    assert reloaded is not None and reloaded.is_fitted
+    assert np.allclose(reloaded.predict_proba(meta_X[0]), probs[0])
+
+
+def test_asian_handicap_probs_and_market_edges(tmp_path):
+    from src.models import compute_asian_handicap_probs
+    from src.v2.market import attach_market_value_edges
+
+    # Symmetric 11x11 scoreline grid: AH 0.0 must have exact 50/50 conditional cover
+    mat = np.eye(11) * 0.02
+    mat[2, 0] = 0.20
+    mat[0, 2] = 0.20
+    mat[1, 0] = 0.19
+    mat[0, 1] = 0.19
+    mat /= mat.sum()
+
+    ah0 = compute_asian_handicap_probs(mat, 0.0)
+    assert ah0["HomeAHWin%"] == pytest.approx(50.0, abs=0.05)
+    assert ah0["AwayAHWin%"] == pytest.approx(50.0, abs=0.05)
+    assert ah0["PushAH%"] == pytest.approx(22.0, abs=0.2)
+
+    # Strong home favorite matrix on -0.25 and -0.5 lines
+    skew = np.zeros((11, 11))
+    skew[2, 0] = 0.50
+    skew[1, 1] = 0.30
+    skew[0, 1] = 0.20
+    ah_q = compute_asian_handicap_probs(skew, -0.25)
+    # 0.50 full win + half of 0.30 push + 0.50*0.20 + 0.5*0.30 loss
+    assert ah_q["HomeAHWin%"] > 50.0
+    assert abs(ah_q["HomeAHWin%"] + ah_q["AwayAHWin%"] - 100.0) < 0.05
+
+    odds_csv = tmp_path / "upcoming.csv"
+    pd.DataFrame([{
+        "HomeTeam": "Arsenal", "AwayTeam": "Leeds",
+        "AvgH": 1.45, "AvgD": 4.60, "AvgA": 7.00,
+        "MaxH": 1.50, "MaxD": 4.80, "MaxA": 7.50,
+        "Avg>2.5": 1.70, "Avg<2.5": 2.15, "Max>2.5": 1.75,
+        "AHh": -1.0, "AvgAHH": 1.85, "AvgAHA": 2.00, "MaxAHH": 1.92, "MaxAHA": 2.06,
+    }]).to_csv(odds_csv, index=False)
+
+    preds = pd.DataFrame([{
+        "HomeTeam": "Arsenal", "AwayTeam": "Leeds",
+        "HomeWin%": 70.0, "Draw%": 18.0, "AwayWin%": 12.0,
+        "Over2.5%": 60.0, "BTTS%": 45.0,
+        "ExpHomeGoals": 2.3, "ExpAwayGoals": 0.7,
+    }])
+    enriched = attach_market_value_edges(
+        preds, upcoming_odds_path=str(odds_csv), hist_e0_path="", score_matrices={("Arsenal", "Leeds"): skew}
+    )
+    assert enriched.loc[0, "MarketAHLine"] == pytest.approx(-1.0)
+    assert pd.notna(enriched.loc[0, "EdgeAHH%"])
+    assert pd.notna(enriched.loc[0, "BestValuePick"])
+
+
+def test_explain_match_prediction_rich_v2_factors(tmp_path):
+    from src.v2.explain import explain_match_prediction
+
+    txt = explain_match_prediction(
+        "Arsenal", "Chelsea", "2026-12-05",
+        1720.0, 1610.0,
+        1100.0, 900.0,
+        0.90, 0.85,
+        True, False,
+        0.58, 0.24, 0.18,
+        transfers_path=str(tmp_path / "missing.csv"),
+        home_atk_avail=0.98, home_def_avail=0.76,
+        away_atk_avail=0.80, away_def_avail=0.95,
+        home_finishing_delta=0.45, away_finishing_delta=-0.40,
+        home_split_xg=2.25, away_split_xg=1.10,
+        home_ewma_xg=2.15, away_ewma_xg=1.25,
+        home_hfa_mult=1.28,
+        h2h_points=2.40,
+    )
+    assert "Positional Injury Impact" in txt
+    assert "Form & Finishing Regression" in txt
+    assert "Head-to-Head Matchup" in txt
+    assert "1.28x" in txt
+
+
+
 
 
 

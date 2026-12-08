@@ -853,9 +853,15 @@ def _fetch_the_odds_api_rows():
     try:
         resp = requests.get(
             url,
-            params={'apiKey': api_key, 'regions': 'uk,eu', 'markets': 'h2h,totals', 'oddsFormat': 'decimal'},
+            params={'apiKey': api_key, 'regions': 'uk,eu', 'markets': 'h2h,totals,spreads', 'oddsFormat': 'decimal'},
             timeout=15,
         )
+        if resp.status_code != 200:
+            resp = requests.get(
+                url,
+                params={'apiKey': api_key, 'regions': 'uk,eu', 'markets': 'h2h,totals', 'oddsFormat': 'decimal'},
+                timeout=15,
+            )
         if resp.status_code != 200:
             return pd.DataFrame()
         rows = []
@@ -864,6 +870,7 @@ def _fetch_the_odds_api_rows():
             away = clean_team_name(ev.get('away_team', ''))
             date_str = str(ev.get('commence_time', ''))[:10]
             h_prices, d_prices, a_prices, o25_prices, u25_prices = [], [], [], [], []
+            ah_lines, ahh_prices, aha_prices = [], [], []
             for bm in ev.get('bookmakers', []):
                 for mkt in bm.get('markets', []):
                     mkey = mkt.get('key')
@@ -885,7 +892,16 @@ def _fetch_the_odds_api_rows():
                                     o25_prices.append(float(oc['price']))
                                 elif oc.get('name') == 'Under':
                                     u25_prices.append(float(oc['price']))
+                    elif mkey == 'spreads':
+                        outcomes = mkt.get('outcomes', [])
+                        h_oc = next((o for o in outcomes if clean_team_name(o.get('name', '')) == home and o.get('point') is not None), None)
+                        a_oc = next((o for o in outcomes if clean_team_name(o.get('name', '')) == away and o.get('point') is not None), None)
+                        if h_oc and a_oc and float(h_oc.get('price', 0)) > 1.0 and float(a_oc.get('price', 0)) > 1.0:
+                            ah_lines.append(float(h_oc['point']))
+                            ahh_prices.append(float(h_oc['price']))
+                            aha_prices.append(float(a_oc['price']))
             if h_prices and d_prices and a_prices:
+                ah_med = round(float(np.median(ah_lines)), 2) if ah_lines else np.nan
                 rows.append({
                     'Div': 'E0',
                     'Date': date_str,
@@ -900,6 +916,11 @@ def _fetch_the_odds_api_rows():
                     'Avg>2.5': round(sum(o25_prices) / len(o25_prices), 3) if o25_prices else np.nan,
                     'Avg<2.5': round(sum(u25_prices) / len(u25_prices), 3) if u25_prices else np.nan,
                     'Max>2.5': round(max(o25_prices), 3) if o25_prices else np.nan,
+                    'AHh': ah_med,
+                    'AvgAHH': round(sum(ahh_prices) / len(ahh_prices), 3) if ahh_prices else np.nan,
+                    'AvgAHA': round(sum(aha_prices) / len(aha_prices), 3) if aha_prices else np.nan,
+                    'MaxAHH': round(max(ahh_prices), 3) if ahh_prices else np.nan,
+                    'MaxAHA': round(max(aha_prices), 3) if aha_prices else np.nan,
                 })
         return pd.DataFrame(rows)
     except Exception as e:

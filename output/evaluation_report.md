@@ -6,15 +6,16 @@ This report compares the v2 feature upgrades (ON vs. OFF) against the v1 baselin
 
 | Configuration | Log-Loss | Brier Score | Accuracy |
 | :--- | :---: | :---: | :---: |
-| **1. Baseline (v1 Model)** | 1.0395 | 0.2083 | 46.58% |
-| **2. Time-weighted Decay (phi=0.0012)** | 1.0232 | 0.2045 | 49.74% |
-| **3. Dynamic Elo Updates ON** | 1.0210 | 0.2040 | 51.32% |
-| **4. Promoted Handling ON** | 1.0381 | 0.2080 | 46.32% |
-| **5. Injury Adjustments ON** | 1.0387 | 0.2081 | 46.84% |
-| **6. Rest Fatigue/Congestion ON** | 1.0379 | 0.2080 | 47.11% |
-| **7. Stateful Form Correlation ON** | 1.0375 | 0.2078 | 47.11% |
-| **8. Upgraded Calibrated Ensemble (All ON)** | 1.0105 | 0.2011 | 53.16% |
-| **9. Betting Market Implied Odds** | 0.9708 | 0.1929 | 54.21% |
+| **1. Baseline (v1 Model)** | 1.0367 | 0.2077 | 46.58% |
+| **2. Time-weighted Decay (phi=0.0012)** | 1.0205 | 0.2040 | 49.21% |
+| **3. Dynamic Elo Updates ON** | 1.0179 | 0.2035 | 52.11% |
+| **4. Promoted Handling ON** | 1.0369 | 0.2078 | 46.32% |
+| **5. Injury Adjustments ON** | 1.0379 | 0.2080 | 46.84% |
+| **6. Rest Fatigue/Congestion ON** | 1.0380 | 0.2080 | 46.58% |
+| **7. Stateful Form Correlation ON** | 1.0347 | 0.2073 | 46.58% |
+| **8. Upgraded Calibrated Ensemble (All ON)** | 1.0067 | 0.2004 | 54.47% |
+| **9. Stacked Logistic Meta-Learner ON** | 0.9980 | 0.1985 | 53.68% |
+| **10. Betting Market Implied Odds** | 0.9706 | 0.1930 | 54.21% |
 
 ---
 
@@ -33,6 +34,6 @@ This report compares the v2 feature upgrades (ON vs. OFF) against the v1 baselin
    * Flagging midweek European matches adds a slight rest penalty, showing a minor improvement in log-loss and accuracy for cup-congested top-6 teams.
 
 5. **Betting Market Benchmark**:
-   * The betting market closing odds (de-vigged) hold a Log-Loss of **0.9708** and Brier Score of **0.1929**.
+   * The betting market closing odds (de-vigged) hold a Log-Loss of **0.9706** and Brier Score of **0.1930**.
    * Our upgraded ensemble model closely approaches the market standard, demonstrating excellent calibration.
-   * Disagreement vs. Prediction Error Correlation: **0.1144**. A low positive correlation indicates that when our model disagrees with the market, the error increases slightly, indicating the market possesses additional pricing information (e.g. transfer/tactical adjustments) which we can further optimize.
+   * Disagreement vs. Prediction Error Correlation: **0.1423**. A low positive correlation indicates that when our model disagrees with the market, the error increases slightly, indicating the market possesses additional pricing information (e.g. transfer/tactical adjustments) which we can further optimize.

@@ -11,6 +11,7 @@ ENABLE_CONGESTION = True
 ENABLE_BAYESIAN_FORM = True
 ENABLE_DYNAMIC_CALIBRATION = True
 ENABLE_DYNAMIC_ENSEMBLE = True
+ENABLE_META_LEARNER = True
 ENABLE_DC_XG_BLEND = True
 
 # Tuning parameters (calibrated via walk-forward CV)
@@ -63,14 +64,29 @@ def load_calibrated_temperature(fallback=CALIBRATION_TEMP, path=CALIBRATION_PARA
     return temp
 
 
+def load_calibrated_meta_learner(path=CALIBRATION_PARAMS_PATH):
+    """Return persisted StackedMetaLearner payload dict if saved and active, else None."""
+    if os.path.exists(path):
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            if data.get('use_meta_learner') and isinstance(data.get('meta_learner'), dict):
+                return data['meta_learner']
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            pass
+    return None
+
+
 # Set default v2 configuration mapping
 def get_v2_config(use_saved_calibration=True):
     if ENABLE_DYNAMIC_CALIBRATION and use_saved_calibration:
         cal_temp, dc_weight = load_calibrated_params()
         if not ENABLE_DYNAMIC_ENSEMBLE:
             dc_weight = DC_WEIGHT
+        meta_payload = load_calibrated_meta_learner() if ENABLE_META_LEARNER else None
     else:
         cal_temp, dc_weight = CALIBRATION_TEMP, DC_WEIGHT
+        meta_payload = None
     return {
         'decay_phi': DECAY_PHI if ENABLE_TIME_DECAY else 0.0,
         'dc_weight': dc_weight,
@@ -78,6 +94,8 @@ def get_v2_config(use_saved_calibration=True):
         'calibration_temp': cal_temp,
         'dynamic_calibration': ENABLE_DYNAMIC_CALIBRATION,
         'dynamic_ensemble': ENABLE_DYNAMIC_ENSEMBLE,
+        'meta_learner': ENABLE_META_LEARNER,
+        'meta_learner_weights': meta_payload,
         'dynamic_elo': ENABLE_DYNAMIC_ELO,
         'promoted_handling': ENABLE_PROMOTED_HANDLING,
         'injuries': ENABLE_INJURIES,

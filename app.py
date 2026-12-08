@@ -629,6 +629,14 @@ with tab3:
                 with col_m4:
                     pick_val = match_row.get('BestValuePick') or "No Edge"
                     st.metric("Best Market Value", str(pick_val))
+
+                if 'MarketAHLine' in match_row and pd.notna(match_row['MarketAHLine']) and pd.notna(match_row.get('MarketAHHome%')):
+                    ah_l = float(match_row['MarketAHLine'])
+                    st.caption(
+                        f"**Asian Handicap ({match_row['HomeTeam']} {ah_l:+.2g})**: "
+                        f"Model Cover `{match_row['HomeAHWin%']:.1f}%` (Fair `{match_row['FairOddsAHH']:.2f}`) vs. "
+                        f"Market `{match_row['MarketAHHome%']:.1f}%` (Edge `{match_row['EdgeAHH%']:+.1f}%` | Best Odds `{match_row.get('BestOddsAHH', np.nan):.2f}`)"
+                    )
                 
             # Render explanation
             explanation_text = match_row.get('Explanation', 'No explanation generated for this match.')
@@ -654,7 +662,8 @@ with tab3:
                     v_cols = [
                         'MatchDay', 'Date', 'HomeTeam', 'AwayTeam', 'Status',
                         'HomeWin%', 'FairOddsH', 'MarketHomeWin%', 'BestOddsH',
-                        'Over2.5%', 'MarketOver2.5%', 'MarketDisagreement%', 'DisagreementFlag',
+                        'Over2.5%', 'MarketOver2.5%', 'MarketAHLine', 'HomeAHWin%', 'MarketAHHome%',
+                        'MarketDisagreement%', 'DisagreementFlag',
                         'BestValuePick', 'BestValueEV%'
                     ]
                     v_cols = [c for c in v_cols if c in val_df.columns]
@@ -662,6 +671,8 @@ with tab3:
                     for oc in ('FairOddsH', 'BestOddsH'):
                         if oc in v_cols:
                             v_fmt[oc] = '{:.2f}'
+                    if 'MarketAHLine' in v_cols:
+                        v_fmt['MarketAHLine'] = lambda v: '-' if pd.isna(v) else f'{v:+.2g}'
                     if 'BestValueEV%' in v_fmt:
                         v_fmt['BestValueEV%'] = '{:+.2f}%'
                     st.dataframe(val_df[v_cols].style.format(v_fmt), width='stretch', height=320, hide_index=True)
@@ -1473,7 +1484,7 @@ with tab_calib:
             st.markdown("### 🏆 Per-Club Predictability Leaderboard")
             if not club_pred_df.empty:
                 st.dataframe(
-                    club_pred_df.style.format({'Accuracy': '{:.1f}%', 'MeanBrier': '{:.4f}', 'MeanLogLoss': '{:.4f}'}).background_gradient(subset=['Accuracy'], cmap='Tealgrn'),
+                    club_pred_df.style.format({'Accuracy': '{:.1f}%', 'MeanBrier': '{:.4f}', 'MeanLogLoss': '{:.4f}'}).background_gradient(subset=['Accuracy'], cmap='YlGn'),
                     width='stretch',
                     height=360,
                     hide_index=True
