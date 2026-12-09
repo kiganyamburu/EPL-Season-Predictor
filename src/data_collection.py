@@ -1048,8 +1048,8 @@ def sync_live_injuries(raw_dir='data/raw', bootstrap_json=None, ref_date=None):
         total_pts = float(el.get('total_points') or 0)
         selected = float(el.get('selected_by_percent') or 0)
         now_cost = float(el.get('now_cost') or 0)
-        # Filter out non-playing academy fringe players without meaningful first-team minutes
-        if minutes < 60 and selected < 0.5 and now_cost < 50:
+        # Filter out non-playing academy fringe players with zero first-team minutes
+        if minutes <= 0 and selected < 0.5 and now_cost < 50:
             continue
 
         tid = el.get('team')

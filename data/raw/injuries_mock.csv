@@ -2,77 +2,80 @@ Team,Player,Position,Importance,StartDate,EndDate
 Arsenal,Bukayo Saka,Midfielder,0.11,2026-10-21,2026-12-20
 Arsenal,Martín Zubimendi Ibáñez,Midfielder,0.06,2026-11-16,2026-12-13
 Aston Villa,Matteo Ruggeri,Defender,0.06,2026-10-10,2026-12-13
-Aston Villa,Tyrone Mings,Defender,0.04,2026-12-06,2026-12-18
+Bournemouth,Alex Tóth,Midfielder,0.05,2026-10-23,2027-01-23
+Bournemouth,Juanlu Sánchez,Defender,0.05,2026-11-05,2027-01-23
 Brentford,Aaron Hickey,Defender,0.08,2026-11-17,2026-12-12
 Brentford,Callum Wilson,Forward,0.07,2026-11-28,2026-12-12
 Brentford,Nathan Collins,Defender,0.07,2026-11-16,2026-12-12
 Brentford,Antoni Milambo,Midfielder,0.05,2026-07-23,2026-12-12
-Brentford,Kaye Furo,Forward,0.05,2026-09-14,2027-01-22
-Brighton,Lewis Dunk,Defender,0.13,2026-11-29,2027-01-22
+Brentford,Kaye Furo,Forward,0.05,2026-09-14,2027-01-23
+Brentford,Rico Henry,Defender,0.05,2026-10-27,2027-01-23
+Brighton,Lewis Dunk,Defender,0.13,2026-11-29,2027-01-23
 Brighton,José María Andrés Baixauli,Midfielder,0.12,2026-12-05,2026-12-20
-Brighton,Malick Yalcouyé,Midfielder,0.09,2026-11-23,2027-01-22
-Brighton,Matt O'Riley,Midfielder,0.05,2026-11-27,2027-01-22
-Brighton,Mitoma Kaoru,Midfielder,0.05,2026-07-24,2027-01-22
-Brighton,Stefanos Tzimas,Forward,0.04,2026-07-23,2026-12-18
-Chelsea,João Pedro Junqueira de Jesus,Forward,0.11,2026-10-24,2027-01-22
-Chelsea,Maxence Lacroix,Defender,0.11,2026-10-28,2027-01-22
-Chelsea,Jorrel Hato,Defender,0.09,2026-10-29,2027-01-22
-Chelsea,Reece James,Defender,0.07,2026-10-10,2027-01-22
-Coventry,Taiwo Awoniyi,Forward,0.09,2026-11-21,2027-01-22
-Coventry,Aurèle Amenda,Defender,0.08,2026-09-17,2027-01-22
-Coventry,Haji Wright,Forward,0.05,2026-08-14,2027-01-22
-Coventry,Caleb Yirenkyi,Midfielder,0.04,2026-11-19,2026-12-18
-Crystal Palace,Chadi Riad Dnanou,Defender,0.06,2026-08-22,2027-01-22
+Brighton,Malick Yalcouyé,Midfielder,0.09,2026-11-23,2027-01-23
+Brighton,Matt O'Riley,Midfielder,0.05,2026-11-27,2027-01-23
+Brighton,Mitoma Kaoru,Midfielder,0.05,2026-07-24,2027-01-23
+Brighton,Zadok Yohanna,Midfielder,0.05,2026-09-10,2027-01-23
+Brighton,Stefanos Tzimas,Forward,0.04,2026-07-23,2026-12-19
+Chelsea,João Pedro Junqueira de Jesus,Forward,0.11,2026-10-24,2027-01-23
+Chelsea,Maxence Lacroix,Defender,0.11,2026-10-28,2027-01-23
+Chelsea,Jorrel Hato,Defender,0.09,2026-10-29,2027-01-23
+Chelsea,Reece James,Defender,0.07,2026-10-10,2027-01-23
+Coventry,Taiwo Awoniyi,Forward,0.09,2026-11-21,2027-01-23
+Coventry,Aurèle Amenda,Defender,0.08,2026-09-17,2027-01-23
+Coventry,Haji Wright,Forward,0.05,2026-08-14,2027-01-23
+Coventry,Caleb Yirenkyi,Midfielder,0.04,2026-11-19,2026-12-19
+Crystal Palace,Chadi Riad Dnanou,Defender,0.06,2026-08-22,2027-01-23
 Crystal Palace,Ismaïla Sarr,Midfielder,0.05,2026-10-27,2026-12-13
-Crystal Palace,Takehiro Tomiyasu,Defender,0.04,2026-09-21,2026-12-18
-Crystal Palace,Tyrick Mitchell,Defender,0.04,2026-12-03,2026-12-18
+Crystal Palace,Takehiro Tomiyasu,Defender,0.04,2026-09-21,2026-12-19
+Crystal Palace,Tyrick Mitchell,Defender,0.04,2026-12-03,2026-12-19
+Everton,Christian Nørgaard,Midfielder,0.05,2026-12-01,2027-01-23
 Fulham,Calvin Bassey,Defender,0.16,2026-12-06,2026-12-19
 Fulham,Oscar Bobb,Midfielder,0.13,2026-11-28,2027-01-16
-Fulham,Joachim Andersen,Defender,0.06,2026-11-27,2027-01-22
-Fulham,Benjamin Lecomte,Goalkeeper,0.05,2026-11-20,2027-01-22
+Fulham,Joachim Andersen,Defender,0.06,2026-11-27,2027-01-23
+Fulham,Benjamin Lecomte,Goalkeeper,0.05,2026-11-20,2027-01-23
 Fulham,Emile Smith Rowe,Midfielder,0.05,2026-11-20,2026-12-12
-Fulham,Hugo Larsson,Midfielder,0.04,2026-12-06,2026-12-18
-Fulham,Josh King,Midfielder,0.04,2026-12-06,2026-12-18
-Fulham,Ryan Sessegnon,Defender,0.04,2026-12-06,2026-12-18
-Hull,Tim Iroegbunam,Midfielder,0.09,2026-11-22,2027-01-22
-Hull,Elliot Stroud,Midfielder,0.08,2026-12-03,2026-12-18
+Fulham,Hugo Larsson,Midfielder,0.04,2026-12-06,2026-12-19
+Fulham,Josh King,Midfielder,0.04,2026-12-06,2026-12-19
+Fulham,Ryan Sessegnon,Defender,0.04,2026-12-06,2026-12-19
+Hull,Tim Iroegbunam,Midfielder,0.09,2026-11-22,2027-01-23
+Hull,Elliot Stroud,Midfielder,0.08,2026-12-03,2026-12-19
 Hull,Joe Gelhardt,Midfielder,0.07,2026-11-23,2026-12-14
-Hull,Hidemasa Morita,Midfielder,0.06,2026-11-05,2027-01-22
-Hull,Matt Targett,Defender,0.05,2026-09-17,2027-01-22
-Ipswich,Exequiel Palacios,Midfielder,0.13,2026-12-04,2027-01-22
-Ipswich,Darnell Furlong,Defender,0.04,2026-12-04,2026-12-18
-Leeds,Daniel James,Midfielder,0.06,2026-12-03,2027-01-22
-Leeds,Noah Okafor,Midfielder,0.04,2026-12-05,2026-12-18
+Hull,Hidemasa Morita,Midfielder,0.06,2026-11-05,2027-01-23
+Hull,Matt Targett,Defender,0.05,2026-09-17,2027-01-23
+Ipswich,Exequiel Palacios,Midfielder,0.13,2026-12-04,2027-01-23
+Ipswich,Darnell Furlong,Defender,0.04,2026-12-04,2026-12-19
+Leeds,Daniel James,Midfielder,0.06,2026-12-03,2027-01-23
+Leeds,Noah Okafor,Midfielder,0.04,2026-12-05,2026-12-19
 Liverpool,Alexis Mac Allister,Midfielder,0.14,2026-12-05,2026-12-19
 Liverpool,Bradley Barcola,Midfielder,0.12,2026-12-05,2026-12-19
-Liverpool,Cody Gakpo,Midfielder,0.11,2026-11-22,2026-12-12
-Liverpool,Ryan Gravenberch,Midfielder,0.08,2026-11-03,2027-01-22
-Liverpool,Hugo Ekitiké,Forward,0.05,2026-07-23,2027-01-22
-Liverpool,Jeremie Frimpong,Defender,0.04,2026-12-05,2026-12-18
-Man City,Mateo Kovačić,Midfielder,0.04,2026-12-05,2026-12-18
-Man United,Leny Yoro,Defender,0.1,2026-12-05,2027-01-22
+Liverpool,Ryan Gravenberch,Midfielder,0.08,2026-11-03,2027-01-23
+Liverpool,Cody Gakpo,Midfielder,0.06,2026-11-22,2026-12-19
+Liverpool,Hugo Ekitiké,Forward,0.05,2026-07-23,2027-01-23
+Liverpool,Jeremie Frimpong,Defender,0.04,2026-12-05,2026-12-19
+Man City,Mateo Kovačić,Midfielder,0.04,2026-12-05,2026-12-19
+Man United,Leny Yoro,Defender,0.1,2026-12-05,2027-01-23
 Man United,Carlos Baleba,Midfielder,0.07,2026-11-03,2027-02-01
-Man United,Harry Maguire,Defender,0.07,2026-12-05,2026-12-18
-Man United,Benjamin Sesko,Forward,0.06,2026-09-20,2027-01-22
-Man United,Manuel Ugarte Ribeiro,Midfielder,0.05,2026-07-23,2027-01-22
-Man United,Kobbie Mainoo,Midfielder,0.04,2026-12-06,2026-12-18
-Man United,Lisandro Martínez,Defender,0.04,2026-12-07,2026-12-18
-Man United,Luke Shaw,Defender,0.04,2026-12-05,2026-12-18
-Man United,Marcus Rashford,Midfielder,0.04,2026-10-20,2026-12-18
+Man United,Benjamin Sesko,Forward,0.06,2026-09-20,2027-01-23
+Man United,Manuel Ugarte Ribeiro,Midfielder,0.05,2026-07-23,2027-01-23
+Man United,Kobbie Mainoo,Midfielder,0.04,2026-12-06,2026-12-19
+Man United,Lisandro Martínez,Defender,0.04,2026-12-07,2026-12-19
+Man United,Marcus Rashford,Midfielder,0.04,2026-10-20,2026-12-19
 Newcastle,Amar Dedic,Defender,0.12,2026-12-06,2026-12-19
-Newcastle,Sean Steur,Midfielder,0.04,2026-11-29,2026-12-18
-Newcastle,Tino Livramento,Defender,0.04,2026-12-06,2026-12-18
+Newcastle,Sean Steur,Midfielder,0.04,2026-11-29,2026-12-19
+Newcastle,Tino Livramento,Defender,0.04,2026-12-06,2026-12-19
 Nott'm Forest,James McAtee,Midfielder,0.13,2026-12-02,2027-01-02
 Nott'm Forest,Nicolás Domínguez,Midfielder,0.06,2026-10-24,2026-12-30
 Sunderland,Enzo Le Fée,Midfielder,0.14,2026-11-29,2026-12-13
-Sunderland,Granit Xhaka,Midfielder,0.12,2026-11-08,2027-01-22
+Sunderland,Granit Xhaka,Midfielder,0.12,2026-11-08,2027-01-23
 Sunderland,Thomas Meunier,Defender,0.1,2026-11-29,2026-12-20
-Sunderland,Daniel Ballard,Defender,0.09,2026-09-25,2027-01-22
-Sunderland,Brian Brobbey,Forward,0.05,2026-11-10,2026-12-18
-Sunderland,Habib Diarra,Midfielder,0.04,2026-11-01,2026-12-18
-Sunderland,Omar Alderete,Defender,0.04,2026-11-30,2026-12-18
-Tottenham,Mathys Tel,Midfielder,0.09,2026-11-07,2027-01-22
-Tottenham,Sávio Moreira de Oliveira,Midfielder,0.08,2026-11-21,2027-01-22
-Tottenham,Mykhailo Mudryk,Midfielder,0.05,2026-09-11,2027-01-22
-Tottenham,Wilson Odobert,Midfielder,0.05,2026-07-23,2027-01-22
-Tottenham,Xavi Simons,Midfielder,0.05,2026-07-23,2027-01-22
+Sunderland,Daniel Ballard,Defender,0.09,2026-09-25,2027-01-23
+Sunderland,Brian Brobbey,Forward,0.05,2026-11-10,2026-12-19
+Sunderland,Romaine Mundle,Midfielder,0.05,2026-09-09,2027-01-23
+Sunderland,Habib Diarra,Midfielder,0.04,2026-11-01,2026-12-19
+Sunderland,Omar Alderete,Defender,0.04,2026-11-30,2026-12-19
+Tottenham,Mathys Tel,Midfielder,0.09,2026-11-07,2027-01-23
+Tottenham,Sávio Moreira de Oliveira,Midfielder,0.08,2026-11-21,2027-01-23
+Tottenham,Mykhailo Mudryk,Midfielder,0.05,2026-09-11,2027-01-23
+Tottenham,Wilson Odobert,Midfielder,0.05,2026-07-23,2027-01-23
+Tottenham,Xavi Simons,Midfielder,0.05,2026-07-23,2027-01-23

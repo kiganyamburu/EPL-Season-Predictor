@@ -1,4 +1,4 @@
-# EPL Season Predictor — Weekly Matchweek Digest (2026-12-08)
+# EPL Season Predictor — Weekly Matchweek Digest (2026-12-09)
 
 ## Biggest Probability Movers (129 -> 140 Matches Played)
 
@@ -25,13 +25,13 @@
 
 ## Next Matchweek Spotlight (GW 15)
 
-- `2026-12-12` **Man City vs Chelsea**: 62.2% / 21.5% / 16.3% (O2.5: 67.9%, BTTS: 56.4%)
-- `2026-12-12` **Liverpool vs Leeds**: 41.8% / 28.7% / 29.5% (O2.5: 47.2%, BTTS: 53.3%)
-- `2026-12-12` **Fulham vs Brentford**: 36.1% / 30.0% / 33.9% (O2.5: 52.1%, BTTS: 58.3%)
-- `2026-12-12` **Ipswich vs Newcastle**: 29.4% / 31.7% / 38.9% (O2.5: 61.6%, BTTS: 66.8%)
-- `2026-12-13` **Arsenal vs Bournemouth**: 50.4% / 25.2% / 24.4% (O2.5: 47.4%, BTTS: 50.0%)
-- `2026-12-13` **Brighton vs Everton**: 41.5% / 31.1% / 27.4% (O2.5: 42.6%, BTTS: 50.4%)
-- `2026-12-13` **Coventry vs Aston Villa**: 25.7% / 31.9% / 42.3% (O2.5: 51.8%, BTTS: 57.6%)
-- `2026-12-13` **Crystal Palace vs Man United**: 47.5% / 24.3% / 28.2% (O2.5: 63.0%, BTTS: 63.0%)
-- `2026-12-13` **Sunderland vs Nott'm Forest**: 28.6% / 32.9% / 38.5% (O2.5: 38.9%, BTTS: 45.8%)
-- `2026-12-14` **Hull vs Tottenham**: 38.9% / 26.6% / 34.6% (O2.5: 36.2%, BTTS: 41.4%)
+- `2026-12-12` **Man City vs Chelsea**: 62.3% / 21.4% / 16.4% (O2.5: 67.9%, BTTS: 56.4%)
+- `2026-12-12` **Liverpool vs Leeds**: 42.5% / 28.4% / 29.1% (O2.5: 46.1%, BTTS: 52.1%)
+- `2026-12-12` **Fulham vs Brentford**: 37.6% / 29.2% / 33.1% (O2.5: 54.6%, BTTS: 60.3%)
+- `2026-12-12` **Ipswich vs Newcastle**: 29.4% / 31.8% / 38.8% (O2.5: 61.6%, BTTS: 66.9%)
+- `2026-12-13` **Arsenal vs Bournemouth**: 52.0% / 24.4% / 23.5% (O2.5: 49.4%, BTTS: 50.5%)
+- `2026-12-13` **Brighton vs Everton**: 41.9% / 30.9% / 27.2% (O2.5: 43.2%, BTTS: 50.9%)
+- `2026-12-13` **Coventry vs Aston Villa**: 25.1% / 32.5% / 42.4% (O2.5: 50.3%, BTTS: 56.3%)
+- `2026-12-13` **Crystal Palace vs Man United**: 45.7% / 25.0% / 29.4% (O2.5: 58.8%, BTTS: 60.6%)
+- `2026-12-13` **Sunderland vs Nott'm Forest**: 28.7% / 32.9% / 38.4% (O2.5: 38.9%, BTTS: 45.8%)
+- `2026-12-14` **Hull vs Tottenham**: 39.0% / 26.4% / 34.6% (O2.5: 36.3%, BTTS: 41.4%)
