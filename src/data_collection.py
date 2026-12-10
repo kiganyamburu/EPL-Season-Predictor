@@ -4,6 +4,14 @@ import time
 import requests
 import pandas as pd
 
+_FPL_HEADERS = {
+    'User-Agent': (
+        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+        'AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+    ),
+    'Accept': 'application/json',
+}
+
 # Define the team name mapping to ensure consistency between ICS and football-data.co.uk names
 TEAM_NAME_MAP = {
     'Arsenal': 'Arsenal',
@@ -990,25 +998,33 @@ def _parse_fpl_return_date(news, start_dt, status):
         return max(start_dt, season_end)
     if 'unknown return' in news_low:
         return min(season_end, start_dt + pd.Timedelta(days=45))
-    if status == 'd':
+    if status == 'd' or status == 'n':
         return min(season_end, start_dt + pd.Timedelta(days=10))
     if status == 's':
         return min(season_end, start_dt + pd.Timedelta(days=14))
     return min(season_end, start_dt + pd.Timedelta(days=28))
 
 
+_FPL_STATUS_LABELS = {
+    'i': 'Injured',
+    'd': 'Doubtful',
+    's': 'Suspended',
+    'n': 'Unavailable',
+}
+
+
 def sync_live_injuries(raw_dir='data/raw', bootstrap_json=None, ref_date=None):
     """
-    Sync live Premier League injuries & suspensions from the FPL bootstrap-static API
-    into data/raw/injuries_mock.csv. Falls back to keeping existing CSV when offline.
+    Sync live Premier League injuries, suspensions, and next-game unavailability
+    from the FPL bootstrap-static API into data/raw/injuries_mock.csv.
+    Falls back cleanly to keeping existing CSV when offline.
     """
     os.makedirs(raw_dir, exist_ok=True)
     injuries_path = os.path.join(raw_dir, "injuries_mock.csv")
 
     if bootstrap_json is None:
         try:
-            headers = {'User-Agent': 'Mozilla/5.0'}
-            resp = requests.get("https://fantasy.premierleague.com/api/bootstrap-static/", timeout=15, headers=headers)
+            resp = requests.get("https://fantasy.premierleague.com/api/bootstrap-static/", timeout=15, headers=_FPL_HEADERS)
             if resp.status_code != 200:
                 print(f"Warning: FPL injury sync received HTTP {resp.status_code}; keeping existing {injuries_path}.")
                 return pd.read_csv(injuries_path) if os.path.exists(injuries_path) else pd.DataFrame()
@@ -1040,7 +1056,9 @@ def sync_live_injuries(raw_dir='data/raw', bootstrap_json=None, ref_date=None):
         status = el.get('status', 'a')
         chance = el.get('chance_of_playing_next_round')
         news = str(el.get('news') or '').strip()
-        is_flagged = status in {'i', 'd', 's'} or (status != 'u' and chance == 0 and bool(news))
+        is_flagged = status in {'i', 'd', 's', 'n'} or (
+            status != 'u' and chance in (0, 25, 50, 75) and bool(news)
+        )
         if not is_flagged:
             continue
 
@@ -1059,7 +1077,7 @@ def sync_live_injuries(raw_dir='data/raw', bootstrap_json=None, ref_date=None):
 
         max_m = max(team_max_mins.get(tid, 900.0), 180.0)
         base_imp = 0.05 + 0.08 * min(1.0, minutes / max_m) + 0.03 * min(1.0, total_pts / 50.0)
-        if status == 'd' and chance in (25, 50, 75):
+        if chance in (25, 50, 75):
             base_imp *= (1.0 - float(chance) / 100.0)
         importance = round(max(0.04, min(0.18, base_imp)), 2)
 
@@ -1072,14 +1090,19 @@ def sync_live_injuries(raw_dir='data/raw', bootstrap_json=None, ref_date=None):
         if end_dt < start_dt:
             end_dt = start_dt
 
+        chance_pct = int(chance) if chance is not None else (50 if status == 'd' else 0)
+        status_label = _FPL_STATUS_LABELS.get(status, 'Doubtful' if chance_pct > 0 else 'Unavailable')
         full_name = f"{el.get('first_name', '')} {el.get('second_name', '')}".strip() or str(el.get('web_name', 'Unknown'))
         rows.append({
             'Team': team_name,
             'Player': full_name,
             'Position': pos_map.get(el.get('element_type'), 'Midfielder'),
+            'Status': status_label,
+            'Chance%': chance_pct,
             'Importance': importance,
             'StartDate': start_dt.strftime('%Y-%m-%d'),
             'EndDate': end_dt.strftime('%Y-%m-%d'),
+            'News': news,
         })
 
     if not rows:
@@ -1103,8 +1126,7 @@ def sync_fpl_players(raw_dir='data/raw', bootstrap_json=None):
 
     if bootstrap_json is None:
         try:
-            headers = {'User-Agent': 'Mozilla/5.0'}
-            resp = requests.get("https://fantasy.premierleague.com/api/bootstrap-static/", timeout=15, headers=headers)
+            resp = requests.get("https://fantasy.premierleague.com/api/bootstrap-static/", timeout=15, headers=_FPL_HEADERS)
             if resp.status_code == 200:
                 bootstrap_json = resp.json()
         except Exception as e:
@@ -1185,15 +1207,14 @@ def sync_live_fixtures_and_results(raw_dir='data/raw', hist_dir='data/raw/histor
             e0_scores[(r['HomeTeam'], r['AwayTeam'])] = (int(r['FTHG']), int(r['FTAG']))
 
     try:
-        headers = {'User-Agent': 'Mozilla/5.0'}
-        boot = requests.get("https://fantasy.premierleague.com/api/bootstrap-static/", timeout=15, headers=headers)
+        boot = requests.get("https://fantasy.premierleague.com/api/bootstrap-static/", timeout=15, headers=_FPL_HEADERS)
         boot_data = boot.json() if boot.status_code == 200 else None
         if sync_injuries and boot_data is not None:
             sync_live_injuries(raw_dir=raw_dir, bootstrap_json=boot_data)
         if boot_data is not None:
             sync_fpl_players(raw_dir=raw_dir, bootstrap_json=boot_data)
 
-        fixt = requests.get("https://fantasy.premierleague.com/api/fixtures/", timeout=15, headers=headers)
+        fixt = requests.get("https://fantasy.premierleague.com/api/fixtures/", timeout=15, headers=_FPL_HEADERS)
         if boot_data is not None and fixt.status_code == 200:
             teams_raw = boot_data.get('teams', [])
             id_to_canonical = {t['id']: clean_team_name(t['name']) for t in teams_raw}

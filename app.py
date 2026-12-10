@@ -642,6 +642,23 @@ with tab3:
             explanation_text = match_row.get('Explanation', 'No explanation generated for this match.')
             st.info(f" **Model Factors & Explanations**:\n\n{explanation_text}")
 
+            if os.path.exists('data/raw/injuries_mock.csv') and match_row.get('Status') != 'Completed':
+                inj_all = pd.read_csv('data/raw/injuries_mock.csv')
+                m_dt = pd.to_datetime(match_row['Date'], errors='coerce')
+                if pd.notna(m_dt) and not inj_all.empty:
+                    inj_all['StartDate'] = pd.to_datetime(inj_all['StartDate'], errors='coerce')
+                    inj_all['EndDate'] = pd.to_datetime(inj_all['EndDate'], errors='coerce')
+                    m_abs = inj_all[
+                        inj_all['Team'].isin([match_row['HomeTeam'], match_row['AwayTeam']])
+                        & (inj_all['StartDate'] <= m_dt)
+                        & (inj_all['EndDate'] >= m_dt)
+                    ].copy()
+                    if not m_abs.empty:
+                        m_abs['EndDate'] = m_abs['EndDate'].dt.strftime('%Y-%m-%d')
+                        abs_cols = [c for c in ('Team', 'Player', 'Position', 'Status', 'Chance%', 'News', 'EndDate') if c in m_abs.columns]
+                        st.markdown("##### 🚑 Players Injured, Suspended, or Doubtful for This Fixture")
+                        st.dataframe(m_abs[abs_cols], width='stretch', hide_index=True, height=min(240, 40 + 35 * len(m_abs)))
+
         # Value Edge Scanner (+EV Finder) & Strongest Disagreement Flags across matches with bookmaker odds
         if 'BestValueEV%' in preds_df.columns and 'Status' in preds_df.columns:
             val_df = preds_df[preds_df['BestValueEV%'].notna()].copy()
@@ -790,7 +807,8 @@ with tab_fdr:
         st.markdown(f"#### 🏥 Live Injuries & Suspensions ({selected_club})")
         if os.path.exists('data/raw/injuries_mock.csv'):
             inj_df = pd.read_csv('data/raw/injuries_mock.csv')
-            club_inj = inj_df[inj_df['Team'] == selected_club][['Player', 'Position', 'Importance', 'StartDate', 'EndDate']]
+            inj_cols = [c for c in ('Player', 'Position', 'Status', 'Chance%', 'News', 'Importance', 'StartDate', 'EndDate') if c in inj_df.columns]
+            club_inj = inj_df[inj_df['Team'] == selected_club][inj_cols]
             if not club_inj.empty:
                 st.dataframe(club_inj, width='stretch', hide_index=True, height=280)
             else:

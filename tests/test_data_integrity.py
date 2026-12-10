@@ -129,13 +129,22 @@ def test_sync_live_injuries_from_fpl_bootstrap(tmp_path):
                 "news": "Joined another club on loan", "news_added": "2026-09-01T10:00:00Z",
                 "minutes": 0, "total_points": 0, "selected_by_percent": "0.1", "now_cost": 50,
             },
+            {
+                # Suspended / ineligible player missing next game should be captured
+                "id": 14, "first_name": "Banned", "second_name": "Defender", "web_name": "Banned",
+                "team": 3, "element_type": 2, "status": "s", "chance_of_playing_next_round": 0,
+                "news": "Suspended until 29 Nov", "news_added": "2026-11-10T10:00:00Z",
+                "minutes": 800, "total_points": 30, "selected_by_percent": "3.0", "now_cost": 45,
+            },
         ],
     }
     inj_df = sync_live_injuries(raw_dir=str(tmp_path), bootstrap_json=mock_boot, ref_date="2026-11-11")
     out_csv = tmp_path / "injuries_mock.csv"
     assert out_csv.exists()
-    assert len(inj_df) == 2
-    assert set(inj_df["Team"]) == {"Arsenal", "Man United"}
+    assert len(inj_df) == 3
+    assert set(inj_df["Team"]) == {"Arsenal", "Man United", "Nott'm Forest"}
+    assert {"Status", "Chance%", "News"}.issubset(inj_df.columns)
+    assert inj_df[inj_df["Player"] == "Banned Defender"].iloc[0]["Status"] == "Suspended"
     assert ((inj_df["Importance"] > 0) & (inj_df["Importance"] < 1)).all()
     assert (pd.to_datetime(inj_df["StartDate"]) <= pd.to_datetime(inj_df["EndDate"])).all()
     saka = inj_df[inj_df["Player"] == "Bukayo Saka"].iloc[0]
