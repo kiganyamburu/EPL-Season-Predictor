@@ -33,5 +33,5 @@
 - `2026-12-20` **Arsenal vs Man United**: 63.4% / 22.0% / 14.6% (O2.5: 58.6%, BTTS: 47.8%)
 - `2026-12-20` **Brighton vs Ipswich**: 54.8% / 24.4% / 20.8% (O2.5: 57.9%, BTTS: 57.3%)
 - `2026-12-20` **Nott'm Forest vs Everton**: 36.7% / 27.0% / 36.3% (O2.5: 44.4%, BTTS: 49.2%)
-- `2026-12-20` **Sunderland vs Crystal Palace**: 34.9% / 27.6% / 37.4% (O2.5: 50.0%, BTTS: 53.9%)
+- `2026-12-20` **Sunderland vs Crystal Palace**: 34.4% / 27.5% / 38.1% (O2.5: 49.0%, BTTS: 52.5%)
 - `2026-12-21` **Chelsea vs Aston Villa**: 32.2% / 30.3% / 37.5% (O2.5: 54.4%, BTTS: 60.4%)

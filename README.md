@@ -6,7 +6,7 @@
 [![SciPy](https://img.shields.io/badge/SciPy-1.10+-8CAAE6.svg?logo=scipy&logoColor=white)](https://scipy.org/)
 [![Pytest](https://img.shields.io/badge/Tests-40%20Passed-brightgreen.svg?logo=pytest&logoColor=white)](https://pytest.org/)
 [![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF.svg?logo=githubactions&logoColor=white)](.github/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](#license)
 
 A production-grade sports analytics and probabilistic forecasting system for the **2026/27 English Premier League (EPL)** season. Combining a time-discounted bivariate Dixon-Coles Poisson model blended with Expected Goals (xG) and club-specific home advantage, a gradient-boosted XGBoost classifier engineered with venue-split EWMA form, finishing regression, H2H, discipline, and positional injury splits, dynamic out-of-sample ensemble/meta-learner calibration, Asian Handicap & secondary market EV scanning, and a 10,000-iteration state-aware Monte Carlo simulation engine.
 
@@ -21,7 +21,7 @@ Delivered alongside an interactive 10-tab Streamlit dashboard (including Fixture
 - [Statistical & Machine Learning Models](#statistical--machine-learning-models)
   - [1. Time-Discounted Dixon-Coles Poisson Model with xG Blending](#1-time-discounted-dixon-coles-poisson-model-with-xg-blending)
   - [2. Multi-Class XGBoost Match Outcome Classifier](#2-multi-class-xgboost-match-outcome-classifier)
-  - [3. Dynamic Out-of-Sample Temperature Calibration](#3-dynamic-out-of-sample-temperature-calibration)
+  - [3. Dynamic Ensemble Stacking, Calibration & Backtest Benchmark](#3-dynamic-ensemble-stacking-calibration--backtest-benchmark)
   - [4. State-Aware Monte Carlo Season Simulation](#4-state-aware-monte-carlo-season-simulation)
 - [Feature Engineering Pipeline](#feature-engineering-pipeline)
 - [Live Data Feeds & Automation](#live-data-feeds--automation)
@@ -40,13 +40,13 @@ Delivered alongside an interactive 10-tab Streamlit dashboard (including Fixture
 
 ## Key Highlights
 
-- **4,280 Historical Matches (12 Seasons)**: Trained on comprehensive match statistics from 2015/16 through the live 2026/27 campaign.
-- **xG-Blended Parameter Estimation**: Blends continuous Expected Goals ($w_{\text{xG}} = 0.40$) into Dixon-Coles Poisson likelihood optimization to mitigate small-sample finishing variance while maintaining exact integer matrix low-score adjustments.
+- **4,330 Historical & Live Matches (12 Seasons)**: Trained on comprehensive match statistics from 2015/16 through the live 2026/27 campaign (updated through Gameweek 15).
+- **Team-Specific xG-Blended Dixon-Coles**: Blends continuous Expected Goals ($w_{\text{xG}} = 0.40$) and regularized club-specific home advantage offsets ($\gamma \cdot \exp(\delta_i)$) into Poisson likelihood optimization while preserving exact integer low-score adjustments.
+- **63-Feature Rich Match Signals**: Combines dynamic Elo, squad valuations & transfers, 10-match rolling xG/SOT/corners/fouls/cards, EWMA recent form, finishing deltas ($\text{Goals} - \text{xG}$), 6-match home/away venue splits, H2H history, fixture congestion, and position-aware Attack/Defense injuries.
 - **Multi-Spell Managerial Database**: Historical registry covering 234 verified managerial appointments across 35 clubs (2012–2026) to accurately model the "new manager bounce" across historical backtesting.
-- **Transfer Window Impact Modeling**: Explicitly tracks squad market value percentiles, summer net spend, and incoming player impact ratings across all 20 clubs.
-- **Live-State Post-GW10 Initialization**: Seamlessly incorporates real-world completed results, live points, and goal difference, running 10,000 Monte Carlo iterations from current standings with dynamic in-simulation Elo shifts and circular rolling form buffers.
-- **Dynamic Walk-Forward Temperature Scaling**: Uses bounded Brent optimization (`scipy.optimize.minimize_scalar`) on out-of-sample validation data to eliminate overconfidence and minimize Brier score and multiclass log-loss ($T = 1.3952$).
-- **Fully Automated Weekly Workflows**: Automated synchronization of live match results, fixture rescheduling, and squad injury lists via the official Fantasy Premier League (FPL) API and `football-data.co.uk`.
+- **Dynamic Stacking, Calibration & Secondary Markets**: Jointly fits $(w_{\text{DC}}, T)$ and a 5-fold CV multinomial `StackedMetaLearner` out-of-sample on `2025/26` ($w_{\text{DC}} = 0.4266$, $T = 1.4029$), deriving `Over/Under 2.5%`, `BTTS%`, Clean Sheet %, and Asian Handicap (`AHh`) `+EV` market edges.
+- **Live-State Post-GW Initialization**: Seamlessly incorporates completed 2026/27 results, running 10,000 vectorized Monte Carlo iterations from live standings with dynamic in-simulation Elo, EWMA, venue splits, and H2H buffers.
+- **Automated Weekly Feeds, Digest & FPL Assistant**: Syncs live fixtures, all-20-club injuries/suspensions/ineligibility (`injuries_mock.csv`), 407 active FPL player projections (`fpl_players.csv`), upcoming bookmaker odds (`upcoming_odds.csv`), and weekly digest alerts (`output/weekly_digest.md`).
 
 ---
 
@@ -56,12 +56,12 @@ Delivered alongside an interactive 10-tab Streamlit dashboard (including Fixture
                                   LIVE & HISTORICAL DATA FEEDS
                     ┌───────────────────────────┬───────────────────────────┐
                     │  football-data.co.uk API  │   Official FPL REST API   │
-                    │  (Match stats, HS, SOT)   │ (Fixtures, Injuries, GWs) │
+                    │  (Match stats, E0, Odds)  │ (Fixtures, Injuries, FPL) │
                     └─────────────┬─────────────┴─────────────┬─────────────┘
                                   │                           │
                                   ▼                           ▼
                      [data/raw/historical/*.csv]   [data/raw/injuries_mock.csv]
-                     [data/raw/fixtures_raw.csv]   [data/raw/transfers.csv]
+                     [data/raw/upcoming_odds.csv]  [data/raw/fpl_players.csv]
                                   │                           │
                                   └─────────────┬─────────────┘
                                                 │
@@ -70,27 +70,27 @@ Delivered alongside an interactive 10-tab Streamlit dashboard (including Fixture
                                 (src/feature_engineering.py)
                     ┌───────────────────────────────────────────────────────┐
                     │ • Dynamic Elo with MOV Multiplier & Seasonal Mean-Rev │
-                    │ • 10-Match Rolling xG, xGA, SOT, & Red-Card Discipline│
-                    │ • Squad Value Percentile & Net Spend Impact Ratings   │
-                    │ • Multi-Spell Managerial Tenure & New-Manager Window  │
-                    │ • Fixture Congestion & Midweek Rest Days              │
+                    │ • 10-Match Rolling xG, xGA, SOT, Corners, Fouls, Cards│
+                    │ • EWMA Form, Finishing Deltas & 6-Match Venue Splits  │
+                    │ • H2H History, Manager Tenures & Transfer Impact      │
+                    │ • Congestion Rest Days & Positional Attack/Def Injury │
                     └───────────────────────────┬───────────────────────────┘
                                                 │
                                                 ▼
                                     HYBRID MODELING ENSEMBLE
                     ┌───────────────────────────┴───────────────────────────┐
                     ▼                                                       ▼
-        DIXON-COLES POISSON (35%)                               XGBOOST CLASSIFIER (65%)
+        DIXON-COLES POISSON                                      XGBOOST CLASSIFIER
        (src/models.py: DixonColesModel)                        (src/models.py: XGBoostPredictor)
-  • Time discounting (phi = 0.0012)                       • 13 match-level engineered signals
+  • Time discounting (phi = 0.0012)                       • 63 match-level engineered features
   • xG Blending (w_xg = 0.40)                             • Tree gradient boosting
-  • Low-score dependence rho correction                   • Calibrated multiclass probabilities
+  • Club-specific HFA offsets + rho                       • Calibrated multiclass probabilities
                     │                                                       │
                     └───────────────────────────┬───────────────────────────┘
                                                 │
                                                 ▼
-                                 DYNAMIC TEMPERATURE SCALING
-                                (T = 1.3952 via Scipy minimize_scalar)
+                        DYNAMIC ENSEMBLE STACKING & CALIBRATION
+                       (L-BFGS-B dc_weight/T + StackedMetaLearner)
                                                 │
                                                 ▼
                                  STATE-AWARE MONTE CARLO SIMULATOR
@@ -104,11 +104,11 @@ Delivered alongside an interactive 10-tab Streamlit dashboard (including Fixture
                          ┌──────────────────────┴──────────────────────┐
                          ▼                                             ▼
                PREDICTION ARTIFACTS                           INTERACTIVE STREAMLIT APP
-         • output/predictions.csv                            (app.py: 8 Dedicated Tabs)
-         • output/final_table_projection.csv           • Live & Projected Tables
-         • output/calibration_params.json              • Standing Distributions & Odds
-         • output/evaluation_report.md                 • H2H Simulator & Scoreline Heatmaps
-                                                       • What-If Counterfactual Sandbox
+         • output/predictions.csv                            (app.py: 10 Dedicated Tabs)
+         • output/final_table_projection.csv           • Standings, Distributions & FDR
+         • output/calibration_params.json              • Match Predictions & +EV Scanner
+         • output/evaluation_report.md                 • FPL Assistant & Club Profiles
+         • output/weekly_digest.md                     • Calibration, Upsets & Sandbox
 ```
 
 ---
@@ -119,12 +119,12 @@ Delivered alongside an interactive 10-tab Streamlit dashboard (including Fixture
 
 Standard Poisson models assume independence between home and away goals and treat goals scored five years ago equally to those scored yesterday. The implemented Dixon-Coles framework directly resolves both limitations:
 
-$$\lambda_k = \alpha_i \cdot \beta_j \cdot \gamma, \quad \mu_k = \alpha_j \cdot \beta_i$$
+$$\lambda_k = \alpha_i \cdot \beta_j \cdot \gamma \cdot \exp(\delta_i), \quad \mu_k = \alpha_j \cdot \beta_i$$
 
 Where:
 - $\alpha_i$ is the attacking strength of the home team.
 - $\beta_j$ is the defensive vulnerability of the away team.
-- $\gamma$ is the home field advantage parameter.
+- $\gamma$ is the global home field advantage parameter and $\delta_i$ is the L2-regularized club-specific home advantage offset ($\sum_i \delta_i = 0$).
 - $\lambda_k, \mu_k$ represent the expected goals for the home and away sides.
 
 #### Low-Scoreline Correlation ($\rho$)
@@ -156,42 +156,34 @@ Setting $w_{\text{xG}} = 0.40$ yields the lowest out-of-sample log-loss across v
 
 ### 2. Multi-Class XGBoost Match Outcome Classifier
 
-The XGBoost model operates on 13 feature dimensions per match to predict discrete outcome probabilities $(P_{\text{Home}}, P_{\text{Draw}}, P_{\text{Away}})$:
+The XGBoost classifier operates on **63 pre-match engineered features** across 7 signal groups to predict discrete outcome probabilities $(P_{\text{Home}}, P_{\text{Draw}}, P_{\text{Away}})$:
 
-| Feature Name | Description | Source / Methodology |
+| Feature Group | Features Included | Source / Methodology |
 |:---|:---|:---|
-| `EloDiff` | Difference in pre-match Elo ratings | Dynamic Elo with MOV multiplier |
-| `HomeSquadValPercentile` | Home team squad valuation rank (0.0 to 1.0) | Summer 2026 Transfermarkt values |
-| `AwaySquadValPercentile` | Away team squad valuation rank (0.0 to 1.0) | Summer 2026 Transfermarkt values |
-| `HomeTransferImpact` | Squad rating change from new signings | Market spend & incoming quality proxy |
-| `AwayTransferImpact` | Squad rating change from new signings | Market spend & incoming quality proxy |
-| `HomeRollingXG` | 10-match rolling Expected Goals created | Calibrated shot-to-xG formulation |
-| `AwayRollingXG` | 10-match rolling Expected Goals created | Calibrated shot-to-xG formulation |
-| `HomeRollingXGA` | 10-match rolling Expected Goals conceded | Calibrated shot-to-xG formulation |
-| `AwayRollingXGA` | 10-match rolling Expected Goals conceded | Calibrated shot-to-xG formulation |
-| `HomeRollingSOTFor` | 10-match rolling shots on target generated | `football-data.co.uk` HST feed |
-| `AwayRollingSOTFor` | 10-match rolling shots on target generated | `football-data.co.uk` AST feed |
-| `HomeRollingRedCards` | 10-match rolling red cards received | Pre-match disciplinary measure |
-| `AwayRollingRedCards` | 10-match rolling red cards received | Pre-match disciplinary measure |
-
-#### Historical Feature Importance (Top Predictors):
-1. `EloDiff` (15.91%)
-2. `HomeSquadValPercentile` (6.75%)
-3. `HomeTransferImpact` (5.56%)
-4. `HomeRollingXG` (4.94%)
-5. `AwayRollingXG` (4.61%)
+| **Elo, Value & Transfers** | `EloDiff`, `Home/AwaySquadValPercentile`, `Home/AwayTransferImpact`, `Home/AwayNetSpend`, `Home/AwayNewManager`, `Home/AwayPromoted` | Dynamic Elo, Summer 2026 valuations, net spend & 180-day manager window |
+| **10-Match Rolling Attack & Defense** | `Home/AwayRollingGoalsScored`, `GoalsConceded`, `Points`, `XG`, `XGA`, `SOTFor`, `SOTAgainst` | Calibrated xG & `football-data.co.uk` match statistics |
+| **Discipline & Set-Piece Pressure** | `Home/AwayRollingCornersFor`, `CornersAgainst`, `Fouls`, `YellowCards`, `RedCards` | Pre-match rolling match-control & discipline trends |
+| **EWMA Form & Finishing Regression** | `Home/AwayEWMAXG`, `EWMAXGA`, `EWMAPoints`, `FinishingDelta`, `DefendingDelta` | Exponentially decayed form ($\alpha = 0.82$) + goals minus xG deltas |
+| **6-Match Venue-Split Form** | `HomeSplitRollingXG/XGA/Points`, `AwaySplitRollingXG/XGA/Points` | Home-only form for home club; away-only form for traveling club |
+| **Head-to-Head Matchups** | `HomeH2HPoints`, `HomeH2HGoalDiff` | Rolling 6-meeting stylistic & H2H record between the two clubs |
+| **Congestion & Positional Injuries** | `Home/AwayCongested`, `DaysSinceLast`, `Availability`, `AttackAvailability`, `DefenseAvailability` | Midweek European/cup rest days + FPL Attack vs. Defense absence splits |
 
 ---
 
-### 3. Dynamic Out-of-Sample Temperature Calibration
+### 3. Dynamic Ensemble Stacking, Calibration & Backtest Benchmark
 
-Standard tree-based ensembles and Poisson models often suffer from overconfidence in sports betting contexts. To guarantee calibrated probabilities, the raw log-odds $z_k = \log(P_k)$ are scaled by a global temperature parameter $T$:
+To prevent overconfidence and balance Poisson vs. tree predictions dynamically, ensemble weights and calibration are fitted strictly out-of-sample on the prior completed validation season (`2025/26`, $n = 380$):
 
-$$P_k(T) = \frac{\exp(z_k / T)}{\sum_{m \in \{H, D, A\}} \exp(z_m / T)}$$
+1. **Joint $(w_{\text{DC}}, T)$ Optimization**: `fit_ensemble_and_temperature` optimizes both Dixon-Coles blend weight and log-odds temperature $T$ via `L-BFGS-B`. On `2025/26`, this selected $w_{\text{DC}} = 0.4266, T = 1.4029$, reducing validation log-loss from **1.0409** to **1.0316**.
+2. **Stacked Multinomial Meta-Learner**: `StackedMetaLearner` applies 5-fold cross-validated L2 multinomial logistic regression over Dixon-Coles `ScoreMatrix` features (`ExpGoals`, `P(0-0)`, `Over2.5%`, `BTTS%`), XGBoost probabilities, and `EloDiff`, activating automatically when it outperforms the scalar blend in out-of-fold CV.
+3. **2024/25 Walk-Forward Ablation Summary** (`output/evaluation_report.md`):
 
-- The temperature parameter $T$ is automatically fitted on the prior completed validation season (`2025/26`, $n = 380$) using bounded 1D Brent optimization (`scipy.optimize.minimize_scalar(..., bounds=(0.5, 3.0), method='bounded')`).
-- Empirical validation: On the 2025/26 season, dynamic temperature calibration selected $T = 1.3952$, reducing multiclass log-loss from **1.0421** to **1.0325** and lowering Brier score from **0.5901** to **0.5847**.
-- Calibrated values are persisted to `output/calibration_params.json` and loaded during runtime.
+| Configuration | Log-Loss | Brier Score | Accuracy |
+|:---|:---:|:---:|:---:|
+| **Baseline (v1 Model)** | 1.0367 | 0.2077 | 46.58% |
+| **Upgraded Calibrated Ensemble (All ON)** | 1.0067 | 0.2004 | **54.47%** |
+| **Stacked Logistic Meta-Learner ON** | **0.9980** | **0.1985** | 53.68% |
+| *Betting Market Implied Odds (Benchmark)* | *0.9706* | *0.1930* | *54.21%* |
 
 ---
 
@@ -202,7 +194,7 @@ The Monte Carlo simulation engine (`src/pipeline_v2.py`) simulates the remainder
 1. **State Initialization**: Automatically loads completed fixtures from `data/raw/fixtures_raw.csv`. Each simulation begins with the true current league table (actual points, goal differences, goals scored, and records).
 2. **In-Season Dynamic Elo Adjustments**: When a simulated fixture finishes, both teams' Elo ratings shift dynamically based on the simulated margin of victory:
    $$K_{\text{adj}} = K \cdot (1 + 0.5 \cdot \max(0, |\Delta \text{Goals}| - 1))$$
-3. **Circular Rolling Form Updates**: Teams maintain 10-match circular buffers for rolling goals, xG, and shots on target that update after every simulated gameweek.
+3. **Circular State & Form Buffers**: Using `SimulationFeatureState`, teams maintain dynamic 10-match rolling stats, exponentially weighted (EWMA) form, 6-match home/away venue splits, and 6-match H2H history buffers updated after every simulated fixture.
 4. **Tiebreakers**: Applies official Premier League ranking rules: Points $\rightarrow$ Goal Difference $\rightarrow$ Goals Scored $\rightarrow$ Head-to-Head Record.
 5. **Output Aggregation**: Tracks finishing position frequencies, expected points ($\mathbb{E}[\text{Pts}]$), championship odds, UEFA Champions League / Europa League qualification odds, and relegation probabilities.
 
@@ -213,7 +205,7 @@ The Monte Carlo simulation engine (`src/pipeline_v2.py`) simulates the remainder
 ### Dynamic Elo Rating System
 - Initialized from historical match results dating back to 2015.
 - Inter-season regression to the mean:
-  $$R_{\text{new}} = (1 - c) \cdot R_{\text{old}} + c \cdot \mu_{\text{league}}, \quad c = 0.20$$
+  $$R_{\text{new}} = (1 - c) \cdot R_{\text{old}} + c \cdot \mu_{\text{league}}, \quad c = 0.30$$
 - Promoted teams enter with a calibrated baseline Elo ($R_{\text{promoted}} = 1420$) blended with early-season results over their opening 10 matches.
 
 ### Unbiased Historical Shots-to-xG Formula
@@ -241,11 +233,11 @@ python scripts/weekly_refresh.py
 
 1. **FPL REST API Ingestion**:
    - `https://fantasy.premierleague.com/api/fixtures/`: Retrieves kickoff times, completed match scores, and gameweek statuses.
-   - `https://fantasy.premierleague.com/api/bootstrap-static/`: Extracts live player availability, injuries, suspensions, and return dates directly into `data/raw/injuries_mock.csv`.
-2. **`football-data.co.uk` Ingestion**:
-   - Downloads `E0.csv` for detailed matchday statistics (shots, shots on target, corners, fouls, and red cards).
-3. **Automated Artifact Snapshots**:
-   - Stores point trajectories and rank histories in `output/standings_history.csv` and `output/predictions_history.csv`.
+   - `https://fantasy.premierleague.com/api/bootstrap-static/`: Extracts live injuries, suspensions, next-game ineligibility (`Status`, `Chance%`, `News`), and return dates across all 20 clubs (`data/raw/injuries_mock.csv`, 80 records), plus active player xGI/minutes data (`data/raw/fpl_players.csv`, 407 players).
+2. **`football-data.co.uk` & Odds Ingestion**:
+   - Downloads `E0.csv` for detailed matchday statistics (shots, shots on target, xG, corners, fouls, yellow/red cards, and closing odds) and `fixtures.csv` (optionally supplemented by `THE_ODDS_API_KEY`) into `data/raw/upcoming_odds.csv` for 1X2, Over/Under 2.5, and Asian Handicap (`AHh`) market-edge scanning.
+3. **Automated Snapshots & Weekly Digest**:
+   - Archives weekly trajectories in `output/standings_history.csv` and `output/predictions_history.csv`, and generates `output/weekly_digest.md` via `scripts/generate_weekly_digest.py` (with optional `DISCORD_WEBHOOK_URL` webhook delivery).
 
 ---
 
@@ -287,26 +279,28 @@ EPL-Season-Predictor/
 ├── data/
 │   ├── processed/
 │   │   ├── final_elos.csv             # Computed pre-match and current Elo ratings
-│   │   ├── historical_results.csv     # Cleaned 2015–2026 match results database
-│   │   ├── matches_with_features.csv  # 4,280 matches with 13 engineered features
+│   │   ├── historical_results.csv     # Cleaned 2015–2027 match results database
+│   │   ├── matches_with_features.csv  # 4,330 matches with 63 XGBoost features (79 total columns)
 │   │   └── unplayed_fixtures.csv      # Remaining 2026/27 fixtures schedule
 │   └── raw/
-│       ├── historical/                # Historical E0.csv files (2015/16 - 2025/26)
+│       ├── historical/                # Historical E0.csv files (2015/16 - 2026/27)
 │       ├── fixtures_raw.csv           # 2026/27 fixture schedule and completed results
+│       ├── fpl_players.csv            # Active FPL player stats (407 players) for xPts assistant
 │       ├── historical_managers.csv    # 234 historical manager spells (2012–2026)
-│       ├── injuries_mock.csv          # Live FPL injury & squad availability feed
+│       ├── injuries_mock.csv          # Live 20-club FPL injuries, suspensions & unavailability (80 records)
 │       ├── managers.csv               # Current active 2026/27 manager records
 │       ├── premier-league.ics         # Official fixture calendar feed
 │       ├── squad_values.csv           # Squad market valuations
-│       └── transfers.csv              # Summer 2026 transfer window net spend & impact
+│       ├── transfers.csv              # Summer 2026 transfer window net spend & impact
+│       └── upcoming_odds.csv          # Live bookmaker 1X2, Over/Under 2.5 & Asian Handicap odds
 ├── output/
-│   ├── calibration_params.json        # Out-of-sample dynamic temperature calibration (T)
+│   ├── calibration_params.json        # Dynamic dc_weight, temperature (T) & StackedMetaLearner weights
 │   ├── evaluation_report.csv          # Backtesting evaluation metrics table
 │   ├── evaluation_report.md           # Comparative backtesting markdown report
 │   ├── final_table_projection.csv     # Monte Carlo 10k final simulated standings & odds
-│   ├── predictions.csv                # Calibrated 1X2 match probabilities for all 380 games
+│   ├── predictions.csv                # Calibrated 1X2, O2.5%, BTTS%, CS%, AHh & +EV edges
 │   ├── predictions_history.csv        # Historical match predictions archive
-│   └── standings_history.csv          # Weekly league table snapshot history
+│   ├── standings_history.csv          # Weekly league table snapshot history
 │   └── weekly_digest.md               # Automated weekly probability movers & value spotlight
 ├── scripts/
 │   ├── generate_weekly_digest.py      # Weekly Markdown & optional Discord webhook digest
@@ -454,4 +448,4 @@ For local Windows servers or workstations, automated scheduling scripts are prov
 
 ## License
 
-This project is licensed under the MIT License — see the [LICENSE](LICENSE) file for details..
+This project is licensed under the MIT License.
