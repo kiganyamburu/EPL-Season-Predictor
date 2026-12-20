@@ -1245,7 +1245,7 @@ def sync_live_fixtures_and_results(raw_dir='data/raw', hist_dir='data/raw/histor
                     f"{id_to_full.get(h_id, home)} - {id_to_full.get(a_id, away)}"
                 )
 
-                if item.get('finished') and item.get('team_h_score') is not None and item.get('team_a_score') is not None:
+                if (item.get('finished') or item.get('finished_provisional')) and item.get('team_h_score') is not None and item.get('team_a_score') is not None:
                     hg, ag = int(item['team_h_score']), int(item['team_a_score'])
                     summary = f"{base_sum} ({hg}-{ag})"
                 elif (home, away) in e0_scores:
