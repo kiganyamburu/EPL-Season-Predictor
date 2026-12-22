@@ -1,32 +1,37 @@
-# EPL Season Predictor — Weekly Matchweek Digest (2026-12-20)
+# EPL Season Predictor — Weekly Matchweek Digest (2026-12-22)
 
-## Biggest Probability Movers (150 -> 155 Matches Played)
+## Biggest Probability Movers (155 -> 160 Matches Played)
 
 ### Title Race Movers
-- **Arsenal**: +2.60% Title% (Exp Pts: 79.0)
-- **Brentford**: -0.97% Title% (Exp Pts: 55.5)
-- **Man City**: -0.89% Title% (Exp Pts: 72.0)
-- **Brighton**: -0.23% Title% (Exp Pts: 61.0)
-- **Leeds**: +0.21% Title% (Exp Pts: 57.0)
+- **Man City**: -3.64% Title% (Exp Pts: 70.0)
+- **Brighton**: +1.87% Title% (Exp Pts: 64.0)
+- **Liverpool**: +1.08% Title% (Exp Pts: 67.0)
+- **Leeds**: +0.86% Title% (Exp Pts: 59.0)
+- **Chelsea**: -0.60% Title% (Exp Pts: 53.0)
 
 ### Top 4 Movers
-- **Brentford**: -10.13% Top 4% (Exp Pts: 55.5)
-- **Liverpool**: +4.15% Top 4% (Exp Pts: 67.0)
-- **Leeds**: +3.23% Top 4% (Exp Pts: 57.0)
-- **Chelsea**: +3.07% Top 4% (Exp Pts: 56.0)
-- **Man City**: +2.96% Top 4% (Exp Pts: 72.0)
+- **Chelsea**: -10.38% Top 4% (Exp Pts: 53.0)
+- **Brighton**: +9.17% Top 4% (Exp Pts: 64.0)
+- **Leeds**: +7.79% Top 4% (Exp Pts: 59.0)
+- **Man City**: -5.01% Top 4% (Exp Pts: 70.0)
+- **Aston Villa**: +2.81% Top 4% (Exp Pts: 56.0)
 
 ### Relegation Movers
-- **Crystal Palace**: +6.60% Relegated% (Exp Pts: 37.0)
-- **Coventry**: -6.08% Relegated% (Exp Pts: 37.0)
-- **Fulham**: +3.77% Relegated% (Exp Pts: 38.0)
-- **Sunderland**: -1.79% Relegated% (Exp Pts: 40.0)
-- **Tottenham**: +1.13% Relegated% (Exp Pts: 48.0)
+- **Nott'm Forest**: -8.25% Relegated% (Exp Pts: 48.0)
+- **Sunderland**: -6.79% Relegated% (Exp Pts: 41.0)
+- **Man United**: +5.42% Relegated% (Exp Pts: 39.0)
+- **Everton**: +4.68% Relegated% (Exp Pts: 44.0)
+- **Crystal Palace**: +4.30% Relegated% (Exp Pts: 36.0)
 
-## Next Matchweek Spotlight (GW 16)
+## Next Matchweek Spotlight (GW 17)
 
-- `2026-12-20` **Arsenal vs Man United**: 62.4% / 22.3% / 15.3% (O2.5: 56.1%, BTTS: 47.0%) | Value: **Draw @ 5.50 (+22.8% EV)**
-- `2026-12-20` **Brighton vs Ipswich**: 55.2% / 23.6% / 21.2% (O2.5: 59.8%, BTTS: 59.2%) | Value: **Ipswich Win @ 9.50 (+101.6% EV)**
-- `2026-12-20` **Nott'm Forest vs Everton**: 36.3% / 27.6% / 36.0% (O2.5: 41.6%, BTTS: 46.9%) | Value: **Everton Win @ 3.65 (+31.4% EV)**
-- `2026-12-20` **Sunderland vs Crystal Palace**: 38.5% / 28.1% / 33.4% (O2.5: 51.1%, BTTS: 56.5%) | Value: **Crystal Palace Win @ 3.20 (+6.9% EV)**
-- `2026-12-21` **Chelsea vs Aston Villa**: 36.6% / 29.3% / 34.1% (O2.5: 61.9%, BTTS: 66.4%) | Value: **Aston Villa Win @ 3.55 (+20.9% EV)**
+- `2026-12-26` **Newcastle vs Man City**: 22.6% / 35.8% / 41.6% (O2.5: 56.0%, BTTS: 62.0%)
+- `2026-12-26` **Fulham vs Brighton**: 27.9% / 30.9% / 41.2% (O2.5: 48.2%, BTTS: 54.0%)
+- `2026-12-26` **Tottenham vs Bournemouth**: 35.0% / 31.0% / 33.9% (O2.5: 53.5%, BTTS: 60.0%)
+- `2026-12-26` **Ipswich vs Brentford**: 30.4% / 29.4% / 40.2% (O2.5: 64.9%, BTTS: 68.8%)
+- `2026-12-26` **Everton vs Sunderland**: 47.3% / 24.7% / 28.0% (O2.5: 39.1%, BTTS: 40.2%)
+- `2026-12-26` **Aston Villa vs Leeds**: 37.2% / 26.6% / 36.2% (O2.5: 48.5%, BTTS: 52.9%)
+- `2026-12-26` **Hull vs Liverpool**: 27.0% / 31.7% / 41.3% (O2.5: 52.9%, BTTS: 58.8%)
+- `2026-12-27` **Coventry vs Chelsea**: 38.5% / 28.1% / 33.5% (O2.5: 58.4%, BTTS: 63.0%)
+- `2026-12-27` **Crystal Palace vs Arsenal**: 16.4% / 37.5% / 46.1% (O2.5: 51.2%, BTTS: 54.1%)
+- `2026-12-27` **Man United vs Nott'm Forest**: 37.9% / 27.6% / 34.5% (O2.5: 51.4%, BTTS: 56.4%)

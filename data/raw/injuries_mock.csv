@@ -1,90 +1,92 @@
 Team,Player,Position,Status,Chance%,Importance,StartDate,EndDate,News
 Arsenal,Bukayo Saka,Midfielder,Injured,0,0.11,2026-10-21,2026-12-27,Thigh injury - Expected back 27 Dec
-Arsenal,Martín Zubimendi Ibáñez,Midfielder,Doubtful,75,0.04,2026-11-16,2026-12-30,Hamstring injury - 75% chance of playing
-Aston Villa,Victor Lindelöf,Defender,Injured,0,0.15,2026-12-13,2027-01-02,Hamstring injury - Expected back 2 Jan
+Aston Villa,Victor Lindelöf,Defender,Injured,0,0.14,2026-12-13,2027-01-02,Hamstring injury - Expected back 2 Jan
+Aston Villa,Joao Gomes,Midfielder,Suspended,0,0.12,2026-12-21,2027-01-02,Suspended until 2 Jan
 Aston Villa,Leon Goretzka,Midfielder,Injured,0,0.08,2026-12-13,2027-01-16,Unspecified injury - Expected back 16 Jan
-Aston Villa,Alejandro Garnacho Ferreyra,Midfielder,Unavailable,0,0.05,2026-12-13,2026-12-21,Ineligible to face parent club - Expected back 21 Dec
-Bournemouth,Alex Tóth,Midfielder,Injured,0,0.05,2026-10-23,2027-02-03,Hamstring injury - Unknown return date
-Bournemouth,Juanlu Sánchez,Defender,Injured,0,0.05,2026-11-05,2027-02-03,Ankle injury - Unknown return date
-Bournemouth,Alex Scott,Midfielder,Doubtful,75,0.04,2026-12-19,2026-12-30,Head injury - 75% chance of playing
+Bournemouth,Alex Tóth,Midfielder,Injured,0,0.05,2026-10-23,2027-02-05,Hamstring injury - Unknown return date
+Bournemouth,Juanlu Sánchez,Defender,Injured,0,0.05,2026-11-05,2027-02-05,Ankle injury - Unknown return date
+Bournemouth,Alex Scott,Midfielder,Doubtful,75,0.04,2026-12-19,2027-01-01,Head injury - 75% chance of playing
 Brentford,Caoimhín Kelleher,Goalkeeper,Suspended,0,0.16,2026-12-19,2026-12-30,Suspended until 30 Dec
-Brentford,Aaron Hickey,Defender,Injured,0,0.08,2026-11-17,2027-02-03,Hamstring injury - Unknown return date
-Brentford,Jannik Schuster,Defender,Injured,0,0.08,2026-12-11,2027-02-03,Ankle injury - Unknown return date
-Brentford,Callum Wilson,Forward,Injured,0,0.07,2026-11-28,2027-02-03,Hamstring injury - Unknown return date
+Brentford,Aaron Hickey,Defender,Injured,0,0.08,2026-11-17,2027-02-05,Hamstring injury - Unknown return date
+Brentford,Jannik Schuster,Defender,Injured,0,0.08,2026-12-11,2027-02-05,Ankle injury - Unknown return date
+Brentford,Callum Wilson,Forward,Injured,0,0.07,2026-11-28,2027-02-05,Hamstring injury - Unknown return date
 Brentford,Nathan Collins,Defender,Injured,0,0.07,2026-11-16,2026-12-26,Knee injury - Expected back 26 Dec
 Brentford,Kaye Furo,Forward,Injured,0,0.05,2026-09-14,2026-12-26,Foot injury - Expected back 26 Dec
-Brentford,Rico Henry,Defender,Injured,0,0.05,2026-10-27,2027-02-03,Hip injury - Unknown return date
-Brighton,Lewis Dunk,Defender,Injured,0,0.12,2026-11-29,2027-02-03,Hip injury - Unknown return date
-Brighton,Malick Yalcouyé,Midfielder,Injured,0,0.08,2026-11-23,2027-02-03,Knee injury - Unknown return date
-Brighton,Mitoma Kaoru,Midfielder,Injured,0,0.05,2026-07-24,2027-02-03,Hamstring injury - Unknown return date
-Brighton,Zadok Yohanna,Midfielder,Injured,0,0.05,2026-09-10,2027-02-03,Unspecified injury - Unknown return date
-Brighton,Pascal Struijk,Defender,Doubtful,75,0.04,2026-12-18,2026-12-30,Unspecified injury - 75% chance of playing
-Brighton,Stefanos Tzimas,Forward,Doubtful,50,0.04,2026-07-23,2026-12-30,Lack of match fitness - 50% chance of playing
-Chelsea,Jorrel Hato,Defender,Injured,0,0.09,2026-10-29,2027-02-03,Back injury - Unknown return date
-Chelsea,Emmanuel Emegha,Forward,Injured,0,0.08,2026-12-12,2027-02-03,Hamstring injury - Unknown return date
-Chelsea,Reece James,Defender,Injured,0,0.07,2026-10-10,2027-02-03,Knee injury - Unknown return date
-Chelsea,João Pedro Junqueira de Jesus,Forward,Doubtful,75,0.04,2026-10-24,2026-12-30,Thigh injury - 75% chance of playing
-Coventry,Taiwo Awoniyi,Forward,Injured,0,0.09,2026-11-21,2027-02-03,Ankle injury - Unknown return date
-Coventry,Haji Wright,Forward,Injured,0,0.05,2026-08-14,2027-02-03,Lack of match fitness - Unknown return date
+Brentford,Rico Henry,Defender,Injured,0,0.05,2026-10-27,2027-02-05,Hip injury - Unknown return date
+Brighton,Lewis Dunk,Defender,Injured,0,0.12,2026-11-29,2027-02-05,Hip injury - Unknown return date
+Brighton,Malick Yalcouyé,Midfielder,Injured,0,0.08,2026-11-23,2027-02-05,Knee injury - Unknown return date
+Brighton,Mitoma Kaoru,Midfielder,Injured,0,0.05,2026-07-24,2027-02-05,Hamstring injury - Unknown return date
+Brighton,Zadok Yohanna,Midfielder,Injured,0,0.05,2026-09-10,2027-02-05,Unspecified injury - Unknown return date
+Brighton,Stefanos Tzimas,Forward,Doubtful,50,0.04,2026-07-23,2027-01-01,Lack of match fitness - 50% chance of playing
+Chelsea,Levi Samuels Colwill,Defender,Suspended,0,0.14,2026-12-21,2026-12-30,Suspended until 30 Dec
+Chelsea,Jorrel Hato,Defender,Injured,0,0.09,2026-10-29,2027-02-05,Back injury - Unknown return date
+Chelsea,Emmanuel Emegha,Forward,Injured,0,0.08,2026-12-12,2027-02-05,Hamstring injury - Unknown return date
+Chelsea,Reece James,Defender,Injured,0,0.07,2026-10-10,2027-02-05,Knee injury - Unknown return date
+Chelsea,Jamie Bynoe-Gittens,Midfielder,Doubtful,75,0.04,2026-12-21,2027-01-01,Unspecified injury - 75% chance of playing
+Coventry,Taiwo Awoniyi,Forward,Injured,0,0.09,2026-11-21,2027-02-05,Ankle injury - Unknown return date
+Coventry,Haji Wright,Forward,Injured,0,0.05,2026-08-14,2027-02-05,Lack of match fitness - Unknown return date
 Crystal Palace,Quinten Timber,Midfielder,Injured,0,0.1,2026-12-18,2027-01-02,Ankle injury - Expected back 2 Jan
-Crystal Palace,Tyrick Mitchell,Defender,Doubtful,25,0.1,2026-12-03,2026-12-30,Knee injury - 25% chance of playing
+Crystal Palace,Tyrick Mitchell,Defender,Doubtful,25,0.1,2026-12-03,2027-01-01,Knee injury - 25% chance of playing
 Crystal Palace,Honest Ahanor,Defender,Injured,0,0.06,2026-12-18,2027-01-06,Hamstring injury - Expected back 6 Jan
-Crystal Palace,Chadi Riad Dnanou,Defender,Injured,0,0.05,2026-08-22,2027-02-03,Knee injury - Unknown return date
-Crystal Palace,Ismaïla Sarr,Midfielder,Injured,0,0.05,2026-10-27,2027-02-03,Groin injury - Unknown return date
-Everton,Christian Nørgaard,Midfielder,Injured,0,0.05,2026-12-01,2027-02-03,Achilles injury - Unknown return date
-Everton,Hayden Hackney,Midfielder,Doubtful,75,0.04,2026-12-18,2026-12-30,Knock - 75% chance of playing
+Crystal Palace,Chadi Riad Dnanou,Defender,Injured,0,0.05,2026-08-22,2027-02-05,Knee injury - Unknown return date
+Crystal Palace,Ismaïla Sarr,Midfielder,Injured,0,0.05,2026-10-27,2027-02-05,Groin injury - Unknown return date
+Crystal Palace,Ben Chilwell,Defender,Doubtful,75,0.04,2026-12-20,2027-01-01,Leg injury - 75% chance of playing
+Crystal Palace,Jaydee Canvot,Defender,Doubtful,75,0.04,2026-12-20,2027-01-01,Illness - 75% chance of playing
+Crystal Palace,Jean-Philippe Mateta,Forward,Doubtful,75,0.04,2026-12-20,2027-01-01,Thigh injury - 75% chance of playing
+Everton,James Garner,Midfielder,Suspended,0,0.15,2026-12-20,2026-12-29,Suspended until 29 Dec
+Everton,Christian Nørgaard,Midfielder,Injured,0,0.05,2026-12-01,2027-02-05,Achilles injury - Unknown return date
 Fulham,Antonee Robinson,Defender,Suspended,0,0.14,2026-12-19,2026-12-30,Suspended until 30 Dec
 Fulham,Josh King,Midfielder,Injured,0,0.14,2026-12-06,2027-01-16,Ankle injury - Expected back 16 Jan
 Fulham,Shea Charles,Midfielder,Suspended,0,0.14,2026-12-19,2026-12-30,Suspended until 30 Dec
 Fulham,Oscar Bobb,Midfielder,Injured,0,0.12,2026-11-28,2027-01-16,Groin injury - Expected back 16 Jan
-Fulham,Ryan Sessegnon,Defender,Injured,0,0.08,2026-12-06,2027-02-03,Thigh injury - Unknown return date
-Fulham,Benjamin Lecomte,Goalkeeper,Injured,0,0.05,2026-11-20,2027-02-03,Achilles injury - Unknown return date
-Fulham,Emile Smith Rowe,Midfielder,Doubtful,75,0.04,2026-11-20,2026-12-30,Hip injury - 75% chance of playing
-Fulham,Hugo Larsson,Midfielder,Doubtful,75,0.04,2026-12-06,2026-12-30,Muscular injury - 75% chance of playing
-Hull,Oli McBurnie,Forward,Injured,0,0.15,2026-12-14,2027-02-03,Thigh injury - Unknown return date
+Fulham,Ryan Sessegnon,Defender,Injured,0,0.08,2026-12-06,2027-02-05,Thigh injury - Unknown return date
+Fulham,Benjamin Lecomte,Goalkeeper,Injured,0,0.05,2026-11-20,2027-02-05,Achilles injury - Unknown return date
+Fulham,Emile Smith Rowe,Midfielder,Doubtful,75,0.04,2026-11-20,2027-01-01,Hip injury - 75% chance of playing
+Fulham,Hugo Larsson,Midfielder,Doubtful,75,0.04,2026-12-06,2027-01-01,Muscular injury - 75% chance of playing
+Hull,Oli McBurnie,Forward,Injured,0,0.15,2026-12-14,2027-02-05,Thigh injury - Unknown return date
 Hull,Ryan Giles,Defender,Injured,0,0.13,2026-12-17,2026-12-26,Calf injury - Expected back 26 Dec
-Hull,Elliot Stroud,Midfielder,Injured,0,0.1,2026-12-03,2027-02-03,Calf injury - Unknown return date
-Hull,Tim Iroegbunam,Midfielder,Injured,0,0.09,2026-11-22,2027-02-03,Hamstring injury - Unknown return date
-Hull,Hidemasa Morita,Midfielder,Injured,0,0.06,2026-11-05,2027-02-03,Groin injury - Unknown return date
-Hull,Matt Targett,Defender,Injured,0,0.05,2026-09-17,2027-02-03,Ankle injury - Unknown return date
-Ipswich,Exequiel Palacios,Midfielder,Injured,0,0.12,2026-12-04,2027-02-03,Hamstring injury - Unknown return date
-Ipswich,Darnell Furlong,Defender,Injured,0,0.06,2026-12-04,2027-02-03,Knee injury - Unknown return date
+Hull,Elliot Stroud,Midfielder,Injured,0,0.1,2026-12-03,2027-02-05,Calf injury - Unknown return date
+Hull,Tim Iroegbunam,Midfielder,Injured,0,0.09,2026-11-22,2027-02-05,Hamstring injury - Unknown return date
+Hull,Hidemasa Morita,Midfielder,Injured,0,0.06,2026-11-05,2027-02-05,Groin injury - Unknown return date
+Hull,Matt Targett,Defender,Injured,0,0.05,2026-09-17,2027-02-05,Ankle injury - Unknown return date
+Ipswich,Exequiel Palacios,Midfielder,Injured,0,0.12,2026-12-04,2027-02-05,Hamstring injury - Unknown return date
+Ipswich,Darnell Furlong,Defender,Injured,0,0.06,2026-12-04,2027-02-05,Knee injury - Unknown return date
+Ipswich,Jaden Philogene,Midfielder,Doubtful,75,0.04,2026-12-21,2027-01-01,Illness - 75% chance of playing
+Ipswich,Leif Davis,Defender,Doubtful,75,0.04,2026-12-20,2027-01-01,Illness - 75% chance of playing
 Leeds,Ethan Ampadu,Midfielder,Suspended,0,0.16,2026-12-19,2026-12-29,Suspended until 29 Dec
 Leeds,Noah Okafor,Midfielder,Injured,0,0.12,2026-12-05,2027-01-01,Thigh injury - Expected back 1 Jan
-Leeds,Brenden Aaronson,Midfielder,Injured,0,0.08,2026-12-11,2027-02-03,Foot injury - Unknown return date
+Leeds,Brenden Aaronson,Midfielder,Injured,0,0.08,2026-12-11,2027-02-05,Foot injury - Unknown return date
 Liverpool,Ronald Araujo,Defender,Suspended,0,0.14,2026-12-19,2026-12-30,Suspended until 30 Dec
-Liverpool,Virgil van Dijk,Defender,Doubtful,25,0.11,2026-12-10,2026-12-30,Knee injury - 25% chance of playing
-Liverpool,Ryan Gravenberch,Midfielder,Injured,0,0.08,2026-11-03,2027-02-03,Foot injury - Unknown return date
-Liverpool,Hugo Ekitiké,Forward,Injured,0,0.05,2026-07-23,2027-02-03,Achilles injury - Unknown return date
-Man City,Mateo Kovačić,Midfielder,Injured,0,0.07,2026-12-05,2027-02-03,Unspecified injury - Unknown return date
-Man United,Leny Yoro,Defender,Injured,0,0.09,2026-12-05,2027-02-03,Hamstring injury - Unknown return date
+Liverpool,Virgil van Dijk,Defender,Doubtful,25,0.11,2026-12-10,2027-01-01,Knee injury - 25% chance of playing
+Liverpool,Ryan Gravenberch,Midfielder,Injured,0,0.08,2026-11-03,2027-02-05,Foot injury - Unknown return date
+Liverpool,Hugo Ekitiké,Forward,Injured,0,0.05,2026-07-23,2027-02-05,Achilles injury - Unknown return date
+Man City,Mateo Kovačić,Midfielder,Injured,0,0.07,2026-12-05,2027-02-05,Unspecified injury - Unknown return date
+Man United,Leny Yoro,Defender,Injured,0,0.09,2026-12-05,2027-02-05,Hamstring injury - Unknown return date
 Man United,Carlos Baleba,Midfielder,Injured,0,0.07,2026-11-03,2027-02-01,Hamstring injury - Expected back 1 Feb
-Man United,Benjamin Sesko,Forward,Injured,0,0.06,2026-09-20,2027-02-03,Shin injury - Unknown return date
-Man United,Lisandro Martínez,Defender,Doubtful,50,0.05,2026-12-07,2026-12-30,Unspecified injury - 50% chance of playing
-Man United,Manuel Ugarte Ribeiro,Midfielder,Injured,0,0.05,2026-07-23,2027-02-03,Knee injury - Unknown return date
-Man United,Matheus Santos Carneiro da Cunha,Midfielder,Doubtful,75,0.04,2026-12-13,2026-12-30,Unspecified injury - 75% chance of playing
-Man United,Matthijs de Ligt,Defender,Doubtful,75,0.04,2026-12-13,2026-12-30,Unspecified injury - 75% chance of playing
+Man United,Benjamin Sesko,Forward,Injured,0,0.06,2026-09-20,2027-02-05,Shin injury - Unknown return date
+Man United,Lisandro Martínez,Defender,Doubtful,50,0.05,2026-12-07,2027-01-01,Unspecified injury - 50% chance of playing
+Man United,Manuel Ugarte Ribeiro,Midfielder,Injured,0,0.05,2026-07-23,2027-02-05,Knee injury - Unknown return date
+Man United,Matthijs de Ligt,Defender,Doubtful,75,0.04,2026-12-13,2027-01-01,Unspecified injury - 75% chance of playing
 Newcastle,Yoane Wissa,Forward,Suspended,0,0.11,2026-12-19,2026-12-30,Suspended until 30 Dec
-Newcastle,Tino Livramento,Defender,Injured,0,0.07,2026-12-06,2027-02-03,Hamstring injury - Unknown return date
-Newcastle,Amar Dedic,Defender,Doubtful,75,0.04,2026-12-19,2026-12-30,Hamstring injury - 75% chance of playing
-Newcastle,Dan Burn,Defender,Doubtful,75,0.04,2026-12-19,2026-12-30,Ankle injury - 75% chance of playing
-Newcastle,Sven Botman,Defender,Doubtful,75,0.04,2026-12-19,2026-12-30,Back injury - 75% chance of playing
-Nott'm Forest,Murillo Costa dos Santos,Defender,Suspended,0,0.16,2026-12-13,2026-12-27,Suspended until 27 Dec
+Newcastle,Tino Livramento,Defender,Injured,0,0.07,2026-12-06,2027-02-05,Hamstring injury - Unknown return date
+Newcastle,Amar Dedic,Defender,Doubtful,75,0.04,2026-12-19,2027-01-01,Hamstring injury - 75% chance of playing
+Newcastle,Dan Burn,Defender,Doubtful,75,0.04,2026-12-19,2027-01-01,Ankle injury - 75% chance of playing
+Newcastle,Sven Botman,Defender,Doubtful,75,0.04,2026-12-19,2027-01-01,Back injury - 75% chance of playing
 Nott'm Forest,James McAtee,Midfielder,Injured,0,0.13,2026-12-02,2027-01-02,Hamstring injury - Expected back 2 Jan
 Nott'm Forest,Chris Wood,Forward,Injured,0,0.07,2026-12-18,2027-01-05,Hamstring injury - Expected back 5 Jan
 Nott'm Forest,Nicolás Domínguez,Midfielder,Injured,0,0.06,2026-10-24,2026-12-30,Muscular injury - Expected back 30 Dec
-Sunderland,Granit Xhaka,Midfielder,Injured,0,0.12,2026-11-08,2027-02-03,Calf injury - Unknown return date
+Sunderland,Granit Xhaka,Midfielder,Injured,0,0.11,2026-11-08,2027-02-05,Calf injury - Unknown return date
 Sunderland,Chemsdine Talbi,Midfielder,Injured,0,0.09,2026-12-13,2027-01-16,Hamstring injury - Expected back 16 Jan
-Sunderland,Daniel Ballard,Defender,Injured,0,0.09,2026-09-25,2027-01-02,Hamstring injury - Expected back 2 Jan
-Sunderland,Enzo Le Fée,Midfielder,Doubtful,50,0.07,2026-11-29,2026-12-30,Knee injury - 50% chance of playing
+Sunderland,Daniel Ballard,Defender,Injured,0,0.08,2026-09-25,2027-01-02,Hamstring injury - Expected back 2 Jan
+Sunderland,Enzo Le Fée,Midfielder,Doubtful,50,0.07,2026-11-29,2027-01-01,Knee injury - 50% chance of playing
 Sunderland,Romaine Mundle,Midfielder,Injured,0,0.05,2026-09-09,2027-01-02,Knee injury - Expected back 2 Jan
-Sunderland,Chris Rigg,Midfielder,Doubtful,75,0.04,2026-12-17,2026-12-30,Unspecified injury - 75% chance of playing
-Sunderland,Noah Sadiki,Midfielder,Doubtful,75,0.04,2026-12-10,2026-12-30,Calf injury - 75% chance of playing
-Sunderland,Omar Alderete,Defender,Doubtful,75,0.04,2026-11-30,2026-12-30,Illness - 75% chance of playing
-Sunderland,Wilson Isidor,Forward,Doubtful,75,0.04,2026-12-13,2026-12-30,Hamstring injury - 75% chance of playing
+Sunderland,Brian Brobbey,Forward,Doubtful,75,0.04,2026-12-20,2027-01-01,Hamstring injury - 75% chance of playing
+Sunderland,Chris Rigg,Midfielder,Doubtful,75,0.04,2026-12-17,2027-01-01,Unspecified injury - 75% chance of playing
+Sunderland,Omar Alderete,Defender,Doubtful,75,0.04,2026-11-30,2027-01-01,Illness - 75% chance of playing
+Sunderland,Wilson Isidor,Forward,Doubtful,75,0.04,2026-12-13,2027-01-01,Hamstring injury - 75% chance of playing
 Tottenham,Luca Williams-Barnett,Midfielder,Injured,0,0.08,2026-12-18,2026-12-26,Fatigue - Expected back 26 Dec
-Tottenham,Sávio Moreira de Oliveira,Midfielder,Injured,0,0.08,2026-11-21,2027-02-03,Hamstring injury - Unknown return date
-Tottenham,Tosin Adarabioyo,Defender,Injured,0,0.06,2026-12-14,2027-02-03,Calf injury - Unknown return date
-Tottenham,Mykhailo Mudryk,Midfielder,Injured,0,0.05,2026-09-11,2027-02-03,Ankle injury - Unknown return date
-Tottenham,Wilson Odobert,Midfielder,Injured,0,0.05,2026-07-23,2027-02-03,Knee injury - Unknown return date
-Tottenham,Xavi Simons,Midfielder,Injured,0,0.05,2026-07-23,2027-02-03,Knee injury - Unknown return date
+Tottenham,Sávio Moreira de Oliveira,Midfielder,Injured,0,0.08,2026-11-21,2027-02-05,Hamstring injury - Unknown return date
+Tottenham,Tosin Adarabioyo,Defender,Injured,0,0.06,2026-12-14,2027-02-05,Calf injury - Unknown return date
+Tottenham,Mykhailo Mudryk,Midfielder,Injured,0,0.05,2026-09-11,2027-02-05,Ankle injury - Unknown return date
+Tottenham,Wilson Odobert,Midfielder,Injured,0,0.05,2026-07-23,2027-02-05,Knee injury - Unknown return date
+Tottenham,Xavi Simons,Midfielder,Injured,0,0.05,2026-07-23,2027-02-05,Knee injury - Unknown return date
